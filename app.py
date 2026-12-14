@@ -1,84 +1,104 @@
-import streamlit as st
-import pandas as pd
-import numpy as np
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import io
+import math
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
 
 # ============================================================
 # PAGE CONFIG
 # ============================================================
 st.set_page_config(
-    page_title="Refinery Simulator — Crude Blending & Material Balance",
+    page_title="Refinery Simulator — Crude Blending, Trays & Material Balance",
     page_icon="🛢️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# ============================================================
-# CSS
-# ============================================================
 st.markdown("""
 <style>
 .stApp { background-color: #f4f6f9; }
 .main-title { color: #1f4e79; text-align: center; font-family: Helvetica; margin-bottom: 0px; }
 .signature-line { color: #555; text-align: center; font-style: italic; font-size: 14px; margin-top: 0px; }
-.metric-box { background-color: #e8f4f8; padding: 12px; border-radius: 8px; border-left: 4px solid #2980b9; }
 .footer-signature { text-align: center; padding: 20px; margin-top: 40px; border-top: 2px solid #1f4e79;
                     color: #1f4e79; font-weight: bold; font-size: 16px; }
 </style>
 """, unsafe_allow_html=True)
 
 # ============================================================
-# CRUDE DATABASE (approximate public assay data, wt%)
+# CRUDE ASSAY LIBRARY (wt% cuts, approximate public assays)
 # ============================================================
 CUTS = ["LPG", "LN", "HN", "Kero", "Diesel", "VGO", "Residue"]
-
-CRUDES = {
-    "Cabinda (Angola)":   dict(region="Angola",      API=32.2, sulfur=0.12, price=75.0,
-                               LPG=2.5, LN=4.0, HN=8.0,  Kero=12.0, Diesel=22.0, VGO=30.0, Residue=21.5),
-    "Girassol (Angola)":  dict(region="Angola",      API=29.9, sulfur=0.21, price=74.0,
-                               LPG=2.0, LN=3.0, HN=7.0,  Kero=10.0, Diesel=20.0, VGO=32.0, Residue=26.0),
-    "Dalia (Angola)":     dict(region="Angola",      API=23.5, sulfur=0.44, price=70.0,
-                               LPG=1.5, LN=2.0, HN=5.0,  Kero=8.0,  Diesel=18.0, VGO=30.0, Residue=35.5),
-    "Plutonio (Angola)":  dict(region="Angola",      API=33.7, sulfur=0.12, price=76.0,
-                               LPG=3.0, LN=5.0, HN=8.0,  Kero=13.0, Diesel=24.0, VGO=28.0, Residue=19.0),
-    "Kuito (Angola)":     dict(region="Angola",      API=18.5, sulfur=0.65, price=65.0,
-                               LPG=1.0, LN=2.0, HN=4.0,  Kero=6.0,  Diesel=14.0, VGO=28.0, Residue=45.0),
-    "Arab Light (Saudi)": dict(region="Middle East", API=32.8, sulfur=1.97, price=73.0,
-                               LPG=2.5, LN=4.0, HN=7.0,  Kero=11.0, Diesel=20.0, VGO=28.0, Residue=27.5),
-    "Brent (UK)":         dict(region="North Sea",   API=38.3, sulfur=0.37, price=78.0,
-                               LPG=4.0, LN=6.0, HN=9.0,  Kero=14.0, Diesel=25.0, VGO=25.0, Residue=17.0),
-    "WTI (USA)":          dict(region="USA",         API=39.6, sulfur=0.24, price=79.0,
-                               LPG=4.5, LN=6.5, HN=9.0,  Kero=15.0, Diesel=26.0, VGO=24.0, Residue=15.0),
-    "Maya (Mexico)":      dict(region="Latin Am.",   API=21.8, sulfur=3.33, price=68.0,
-                               LPG=1.0, LN=2.0, HN=4.0,  Kero=6.0,  Diesel=14.0, VGO=26.0, Residue=47.0),
-    "Urals (Russia)":     dict(region="Russia",      API=31.0, sulfur=1.48, price=72.0,
-                               LPG=2.0, LN=3.5, HN=7.0,  Kero=11.0, Diesel=21.0, VGO=29.0, Residue=26.5),
-    "Bonny Light (Nig.)": dict(region="Africa",      API=35.4, sulfur=0.14, price=77.0,
-                               LPG=3.0, LN=5.0, HN=8.0,  Kero=13.0, Diesel=23.0, VGO=28.0, Residue=20.0),
-    "Basrah Light (Iraq)":dict(region="Middle East", API=30.0, sulfur=2.92, price=71.0,
-                               LPG=2.0, LN=3.0, HN=6.0,  Kero=10.0, Diesel=19.0, VGO=28.0, Residue=32.0),
-    "Escravos (Nig.)":    dict(region="Africa",      API=34.0, sulfur=0.15, price=76.0,
-                               LPG=2.5, LN=4.5, HN=8.0,  Kero=12.0, Diesel=23.0, VGO=29.0, Residue=21.0),
+CUT_COLORS = {
+    "LPG": "#e74c3c", "LN": "#e67e22", "HN": "#f1c40f",
+    "Kero": "#7fb800", "Diesel": "#1abc9c", "VGO": "#8e44ad", "Residue": "#34495e"
+}
+CUT_TEMP = {
+    "LPG": "40 °C", "LN": "110 °C", "HN": "160 °C", "Kero": "210 °C",
+    "Diesel": "280 °C", "VGO": "340 °C", "Residue": "370 °C"
 }
 
-# Nominal unit capacities (bbl/day) for a medium-complexity refinery
+CRUDES = {
+    "Cabinda (Angola)":   dict(region="Angola", API=32.2, sulfur=0.12, price=75.0,
+                               LPG=2.5, LN=4.0, HN=8.0, Kero=12.0, Diesel=22.0, VGO=30.0, Residue=21.5),
+    "Girassol (Angola)":  dict(region="Angola", API=29.9, sulfur=0.21, price=74.0,
+                               LPG=2.0, LN=3.0, HN=7.0, Kero=10.0, Diesel=20.0, VGO=32.0, Residue=26.0),
+    "Dalia (Angola)":     dict(region="Angola", API=23.5, sulfur=0.44, price=70.0,
+                               LPG=1.5, LN=2.0, HN=5.0, Kero=8.0, Diesel=18.0, VGO=30.0, Residue=35.5),
+    "Plutonio (Angola)":  dict(region="Angola", API=33.7, sulfur=0.12, price=76.0,
+                               LPG=3.0, LN=5.0, HN=8.0, Kero=13.0, Diesel=24.0, VGO=28.0, Residue=19.0),
+    "Kuito (Angola)":     dict(region="Angola", API=18.5, sulfur=0.65, price=65.0,
+                               LPG=1.0, LN=2.0, HN=4.0, Kero=6.0, Diesel=14.0, VGO=28.0, Residue=45.0),
+    "Arab Light (Saudi)": dict(region="Middle East", API=32.8, sulfur=1.97, price=73.0,
+                               LPG=2.5, LN=4.0, HN=7.0, Kero=11.0, Diesel=20.0, VGO=28.0, Residue=27.5),
+    "Brent (UK)":         dict(region="North Sea", API=38.3, sulfur=0.37, price=78.0,
+                               LPG=4.0, LN=6.0, HN=9.0, Kero=14.0, Diesel=25.0, VGO=25.0, Residue=17.0),
+    "WTI (USA)":          dict(region="USA", API=39.6, sulfur=0.24, price=79.0,
+                               LPG=4.5, LN=6.5, HN=9.0, Kero=15.0, Diesel=26.0, VGO=24.0, Residue=15.0),
+    "Maya (Mexico)":      dict(region="Latin America", API=21.8, sulfur=3.33, price=68.0,
+                               LPG=1.0, LN=2.0, HN=4.0, Kero=6.0, Diesel=14.0, VGO=26.0, Residue=47.0),
+    "Urals (Russia)":     dict(region="Russia", API=31.0, sulfur=1.48, price=72.0,
+                               LPG=2.0, LN=3.5, HN=7.0, Kero=11.0, Diesel=21.0, VGO=29.0, Residue=26.5),
+    "Bonny Light (Nig.)": dict(region="Africa", API=35.4, sulfur=0.14, price=77.0,
+                               LPG=3.0, LN=5.0, HN=8.0, Kero=13.0, Diesel=23.0, VGO=28.0, Residue=20.0),
+    "Basrah Light (Iraq)":dict(region="Middle East", API=30.0, sulfur=2.92, price=71.0,
+                               LPG=2.0, LN=3.0, HN=6.0, Kero=10.0, Diesel=19.0, VGO=28.0, Residue=32.0),
+    "Escravos (Nig.)":    dict(region="Africa", API=34.0, sulfur=0.15, price=76.0,
+                               LPG=2.5, LN=4.5, HN=8.0, Kero=12.0, Diesel=23.0, VGO=29.0, Residue=21.0),
+    "Saharan Blend (Alg.)":dict(region="Africa", API=45.5, sulfur=0.09, price=80.0,
+                               LPG=4.0, LN=7.0, HN=10.0, Kero=16.0, Diesel=28.0, VGO=22.0, Residue=13.0),
+    "Tapis (Malaysia)":   dict(region="Asia Pacific", API=44.5, sulfur=0.08, price=80.0,
+                               LPG=4.0, LN=7.0, HN=10.0, Kero=15.0, Diesel=27.0, VGO=23.0, Residue=14.0),
+    "Dubai (UAE)":        dict(region="Middle East", API=31.0, sulfur=2.00, price=72.0,
+                               LPG=2.0, LN=3.0, HN=6.0, Kero=10.0, Diesel=19.0, VGO=28.0, Residue=32.0),
+}
+
+# Nominal design capacities (bpd) — medium-complexity refinery
 UNIT_CAPACITY = {
     "CDU": 150_000,
-    "VDU": 80_000,
-    "FCC": 45_000,
-    "Reformer": 20_000,
-    "Hydrocracker": 40_000,
+    "VDU": 70_000,
+    "FCC": 38_000,
+    "Reformer": 18_000,
+    "Hydrocracker": 35_000,
     "Coker": 30_000,
     "Alkylation": 12_000,
 }
 
+PRODUCT_PRICES = {
+    "LPG": 30.0,
+    "Gasoline": 95.0,
+    "JetKero": 90.0,
+    "Diesel": 92.0,
+    "FuelOil": 45.0,
+    "Coke": 15.0,
+    "FuelGas": 10.0,
+}
+
 # ============================================================
-# HELPER FUNCTIONS
+# CORE CALCULATIONS
 # ============================================================
 def blend_crudes(components, feed_bpd):
-    """components = list of (name, fraction 0..1). Returns dict blended crude."""
+    """components = list of (name, fraction). Fractions are normalised."""
     total = sum(f for _, f in components) or 1.0
     b = {k: 0.0 for k in CUTS}
     b.update({"API": 0.0, "sulfur": 0.0, "price": 0.0, "name": "Blend", "bpd": feed_bpd})
@@ -95,26 +115,29 @@ def blend_crudes(components, feed_bpd):
 
 def material_balance(blend, feed_bpd):
     """
-    Compute material balance (bpd) across all process units.
-    Returns nested dict with feeds, unit outputs and product pools.
+    Full refinery material balance in bpd.
+    CDU -> VDU -> FCC / Reformer / Hydrocracker / Coker / Alkylation
+    Vacuum residue split: 90% to Coker, 10% to Fuel Oil.
+    LN routed to gasoline (isomerate) to close the balance at 100%.
     """
-    # CDU
     cdu = {k: blend[k] * feed_bpd / 100.0 for k in CUTS}
 
-    # VDU on CDU residue (typical 25% LVGO / 30% HVGO / 45% VacResid)
     vdu_feed = cdu["Residue"]
+    vac_resid = vdu_feed * 0.45
+    coker_feed = vac_resid * 0.90
+    fuel_oil = vac_resid * 0.10
     vdu = dict(
         LVGO=vdu_feed * 0.25,
         HVGO=vdu_feed * 0.30,
-        VacResid=vdu_feed * 0.45,
+        VacResid=vac_resid,
+        CokerFeed=coker_feed,
+        FuelOil=fuel_oil,
     )
 
-    # VGO pool → 50% FCC + 50% Hydrocracker
     vgo_pool = cdu["VGO"] + vdu["LVGO"] + vdu["HVGO"]
     fcc_feed = vgo_pool * 0.50
     hc_feed = vgo_pool * 0.50
 
-    # FCC yields
     fcc = dict(
         FCC_Gasoline=fcc_feed * 0.50,
         LCO=fcc_feed * 0.20,
@@ -123,7 +146,6 @@ def material_balance(blend, feed_bpd):
         FuelGas=fcc_feed * 0.10,
     )
 
-    # Reformer on HN
     reformer_feed = cdu["HN"]
     reformer = dict(
         Reformate=reformer_feed * 0.80,
@@ -132,7 +154,6 @@ def material_balance(blend, feed_bpd):
         Ref_Loss=reformer_feed * 0.05,
     )
 
-    # Hydrocracker
     hc = dict(
         HC_Naphtha=hc_feed * 0.20,
         HC_Diesel=hc_feed * 0.60,
@@ -140,8 +161,6 @@ def material_balance(blend, feed_bpd):
         HC_Loss=hc_feed * 0.05,
     )
 
-    # Coker on Vacuum Residue
-    coker_feed = vdu["VacResid"]
     coker = dict(
         Coker_Naphtha=coker_feed * 0.15,
         Coker_GasOil=coker_feed * 0.30,
@@ -149,7 +168,6 @@ def material_balance(blend, feed_bpd):
         Coker_Gas=coker_feed * 0.10,
     )
 
-    # Alkylation on LPG from FCC + Reformer + HC
     alkyl_feed = fcc["FCC_LPG"] + reformer["Ref_LPG"] + hc["HC_LPG"]
     alkyl = dict(
         Alkylate=alkyl_feed * 0.70,
@@ -157,18 +175,18 @@ def material_balance(blend, feed_bpd):
         Alk_Loss=alkyl_feed * 0.05,
     )
 
-    # Final product pools
     products = dict(
         LPG=cdu["LPG"] + alkyl["Alk_LPG"],
-        Gasoline=fcc["FCC_Gasoline"] + reformer["Reformate"] + alkyl["Alkylate"]
-                 + hc["HC_Naphtha"] + coker["Coker_Naphtha"],
+        Gasoline=(cdu["LN"] + fcc["FCC_Gasoline"] + reformer["Reformate"]
+                  + alkyl["Alkylate"] + hc["HC_Naphtha"] + coker["Coker_Naphtha"]),
         JetKero=cdu["Kero"],
-        Diesel=cdu["Diesel"] + hc["HC_Diesel"] + fcc["LCO"] + coker["Coker_GasOil"],
+        Diesel=(cdu["Diesel"] + hc["HC_Diesel"] + fcc["LCO"] + coker["Coker_GasOil"]),
+        FuelOil=vdu["FuelOil"],
         Coke=fcc["Coke"] + coker["Coker_Coke"],
         FuelGas=fcc["FuelGas"] + coker["Coker_Gas"] + reformer["Ref_H2"],
     )
-    products["Total"] = sum(products.values())
-    products["Losses"] = (reformer["Ref_Loss"] + hc["HC_Loss"] + alkyl["Alk_Loss"])
+    products["Losses"] = reformer["Ref_Loss"] + hc["HC_Loss"] + alkyl["Alk_Loss"]
+    products["Total"] = sum(products[k] for k in PRODUCT_PRICES.keys())
     products["Closure"] = products["Total"] + products["Losses"]
 
     feeds = dict(
@@ -180,9 +198,10 @@ def material_balance(blend, feed_bpd):
         Coker=coker_feed,
         Alkylation=alkyl_feed,
     )
-    return dict(CDU=cdu, VDU=vdu, FCC=fcc, Reformer=reformer,
-                Hydrocracker=hc, Coker=coker, Alkylation=alkyl,
-                Products=products, Feeds=feeds, Blend=blend)
+    return dict(
+        CDU=cdu, VDU=vdu, FCC=fcc, Reformer=reformer, Hydrocracker=hc,
+        Coker=coker, Alkylation=alkyl, Products=products, Feeds=feeds, Blend=blend
+    )
 
 
 def utilization_table(mb):
@@ -190,48 +209,189 @@ def utilization_table(mb):
     for unit, cap in UNIT_CAPACITY.items():
         feed = mb["Feeds"][unit]
         util = 100.0 * feed / cap
-        rows.append(dict(Unit=unit, Capacity_bpd=cap, Feed_bpd=round(feed, 0),
-                         Utilization_pct=round(util, 1),
-                         Status="OK" if util <= 100 else "BOTTLENECK"))
+        rows.append(dict(
+            Unit=unit, Capacity_bpd=cap, Feed_bpd=round(feed, 0),
+            Utilization_pct=round(util, 1),
+            Status="OK" if util <= 100.0 else "BOTTLENECK"
+        ))
     return pd.DataFrame(rows)
 
+
+def evaluate_recipe(recipe):
+    """Evaluate blend recipe at 1 bbl feed to get per-bbl yields and max feasible feed."""
+    blend = blend_crudes(recipe, 1.0)
+    mb = material_balance(blend, 1.0)
+    feeds = mb["Feeds"]
+    ratios = {}
+    for u, cap in UNIT_CAPACITY.items():
+        f = feeds[u]
+        ratios[u] = cap / f if f > 0 else float("inf")
+    Fmax = min(ratios.values())
+    bottleneck = min(ratios, key=ratios.get)
+    prods = {k: mb["Products"][k] for k in PRODUCT_PRICES.keys()}
+    gpw = sum(prods[k] * PRODUCT_PRICES[k] for k in prods)
+    margin = gpw - blend["price"]
+    daily_margin = Fmax * margin
+    return dict(
+        blend=blend, feeds=feeds, Fmax=Fmax, bottleneck=bottleneck,
+        products=prods, gpw=gpw, margin=margin,
+        daily_margin=daily_margin, recipe=recipe
+    )
+
+
+def partition_recipes(crudes, step):
+    n = len(crudes)
+    if n == 0:
+        return
+    if n == 1:
+        yield [(crudes[0], 100.0)]
+        return
+    if n == 2:
+        for a in range(0, 101, step):
+            rec = []
+            if 100 - a > 0:
+                rec.append((crudes[0], 100 - a))
+            if a > 0:
+                rec.append((crudes[1], a))
+            if rec:
+                yield rec
+        return
+    if n == 3:
+        for a in range(0, 101, step):
+            for b in range(0, 101 - a, step):
+                c = 100 - a - b
+                rec = []
+                if a > 0: rec.append((crudes[0], a))
+                if b > 0: rec.append((crudes[1], b))
+                if c > 0: rec.append((crudes[2], c))
+                if rec:
+                    yield rec
+        return
+    # 4 crudes (or more -> use first 4)
+    step4 = max(step, 10)
+    c0, c1, c2, c3 = crudes[:4]
+    for a in range(0, 101, step4):
+        for b in range(0, 101 - a, step4):
+            for c in range(0, 101 - a - b, step4):
+                d = 100 - a - b - c
+                rec = []
+                if a > 0: rec.append((c0, a))
+                if b > 0: rec.append((c1, b))
+                if c > 0: rec.append((c2, c))
+                if d > 0: rec.append((c3, d))
+                if rec:
+                    yield rec
+
+
+def optimize_blend(crudes, objective="throughput", step=5):
+    results = [evaluate_recipe(r) for r in partition_recipes(crudes, step)]
+    if not results:
+        return None, results
+    if objective == "throughput":
+        maxF = max(r["Fmax"] for r in results)
+        cand = [r for r in results if r["Fmax"] >= maxF * 0.999]
+        best = max(cand, key=lambda r: r["daily_margin"])
+    else:
+        best = max(results, key=lambda r: r["daily_margin"])
+    return best, results
+
 # ============================================================
-# VISUALIZATION FUNCTIONS
+# VISUAL HELPERS
+# ============================================================
+def add_capsule(fig, x0, x1, y0, y1, fill, line, lw=2):
+    r = min((x1 - x0) / 2.0, (y1 - y0) / 2.0)
+    cx = (x0 + x1) / 2.0
+    k = 0.5523
+    path = (
+        f"M {x0} {y1-r} L {x0} {y0+r} "
+        f"C {x0} {y0+r-k*r} {cx-k*r} {y0} {cx} {y0} "
+        f"C {cx+k*r} {y0} {x1} {y0+r-k*r} {x1} {y0+r} "
+        f"L {x1} {y1-r} "
+        f"C {x1} {y1-r+k*r} {cx+k*r} {y1} {cx} {y1} "
+        f"C {cx-k*r} {y1} {x0} {y1-r+k*r} {x0} {y1-r} Z"
+    )
+    fig.add_shape(type="path", path=path, fillcolor=fill,
+                  line=dict(color=line, width=lw), layer="below")
+
+
+def add_tank(fig, x, y, w, h, label, flow_label=None,
+             color="#d9d2e9", line="#6c3483", label_size=8.5):
+    fig.add_shape(type="rect", x0=x, y0=y, x1=x + w, y1=y + h,
+                  fillcolor=color, line=dict(color=line, width=1.2), layer="below")
+    cx, cy = x + w / 2.0, y + h
+    rx, ry = w / 2.0, h * 0.16
+    k = 0.5523
+    path = (
+        f"M {cx-rx} {cy} "
+        f"C {cx-rx} {cy+k*ry} {cx-k*rx} {cy+ry} {cx} {cy+ry} "
+        f"C {cx+k*rx} {cy+ry} {cx+rx} {cy+k*ry} {cx+rx} {cy} "
+        f"C {cx+rx} {cy-k*ry} {cx+k*rx} {cy-ry} {cx} {cy-ry} "
+        f"C {cx-k*rx} {cy-ry} {cx-rx} {cy-k*ry} {cx-rx} {cy} Z"
+    )
+    fig.add_shape(type="path", path=path, fillcolor=color,
+                  line=dict(color=line, width=1.2), layer="below")
+    fig.add_annotation(x=cx, y=y + h * 0.38, text=label, showarrow=False,
+                       font=dict(size=label_size))
+    if flow_label:
+        fig.add_annotation(x=cx, y=y - 1.7, text=flow_label, showarrow=False,
+                           font=dict(size=7.5, color="#444"))
+
+
+def poly_arrow(fig, pts, color="#2874a6", width=1.6, label=None,
+               lx=None, ly=None, font_size=7.8, dash=None):
+    ln = dict(color=color, width=width)
+    if dash:
+        ln["dash"] = dash
+    for i in range(len(pts) - 1):
+        fig.add_shape(type="line", x0=pts[i][0], y0=pts[i][1],
+                      x1=pts[i + 1][0], y1=pts[i + 1][1], line=ln)
+    fig.add_annotation(
+        x=pts[-1][0], y=pts[-1][1],
+        ax=pts[-2][0], ay=pts[-2][1],
+        xref="x", yref="y", axref="x", ayref="y",
+        showarrow=True, arrowhead=3, arrowsize=0.65,
+        arrowwidth=width, arrowcolor=color, text=""
+    )
+    if label:
+        if lx is None:
+            lx = (pts[0][0] + pts[-1][0]) / 2.0
+        if ly is None:
+            ly = (pts[0][1] + pts[-1][1]) / 2.0
+        fig.add_annotation(x=lx, y=ly, text=label, showarrow=False,
+                           font=dict(size=font_size, color=color),
+                           bgcolor="rgba(255,255,255,0.78)")
+
+# ============================================================
+# 3D FURNACE
 # ============================================================
 def make_furnace_3d(outlet_temp=370):
-    """3D fired heater with animated flame particles + helical coil."""
     np.random.seed(7)
-    n_particles = 250
-    base_x = np.random.uniform(0.15, 0.85, n_particles)
-    base_y = np.random.uniform(0.15, 0.85, n_particles)
-    base_z = np.random.uniform(0.02, 0.08, n_particles)
-
+    n = 240
+    bx = np.random.uniform(0.15, 0.85, n)
+    by = np.random.uniform(0.15, 0.85, n)
+    bz = np.random.uniform(0.02, 0.08, n)
     frames = []
-    n_frames = 24
-    for i in range(n_frames):
-        t = i / n_frames
-        z = base_z + t * 0.85
-        jitter_x = base_x + 0.02 * np.sin(2 * np.pi * t + base_x * 12)
-        jitter_y = base_y + 0.02 * np.cos(2 * np.pi * t + base_y * 12)
-        color_vals = np.clip(1 - z / 0.95, 0, 1)  # hot (1) → cool (0)
-        sizes = 6 + 10 * color_vals
+    nf = 22
+    for i in range(nf):
+        t = i / nf
+        z = bz + t * 0.85
+        jx = bx + 0.02 * np.sin(2 * np.pi * t + bx * 12)
+        jy = by + 0.02 * np.cos(2 * np.pi * t + by * 12)
+        cv = np.clip(1 - z / 0.95, 0, 1)
+        sizes = 6 + 10 * cv
         frames.append(go.Frame(
-            data=[go.Scatter3d(x=jitter_x, y=jitter_y, z=z, mode="markers",
-                               marker=dict(size=sizes, color=color_vals,
-                                           colorscale="Hot", cmin=0, cmax=1, opacity=0.75),
+            data=[go.Scatter3d(x=jx, y=jy, z=z, mode="markers",
+                               marker=dict(size=sizes, color=cv, colorscale="Hot",
+                                           cmin=0, cmax=1, opacity=0.75),
                                showlegend=False)],
             name=str(i)
         ))
-
     fig = go.Figure(
-        data=[go.Scatter3d(x=base_x, y=base_y, z=base_z, mode="markers",
-                           marker=dict(size=10, color=np.ones(n_particles),
-                                       colorscale="Hot", cmin=0, cmax=1, opacity=0.75),
-                           name="Flames")],
+        data=[go.Scatter3d(x=bx, y=by, z=bz, mode="markers",
+                           marker=dict(size=10, color=np.ones(n), colorscale="Hot",
+                                       cmin=0, cmax=1, opacity=0.75), name="Flames")],
         frames=frames
     )
-
-    # Furnace shell (edges)
     c = np.array([[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]])
     edges = [(0,1),(1,2),(2,3),(3,0),(4,5),(5,6),(6,7),(7,4),(0,4),(1,5),(2,6),(3,7)]
     ex, ey, ez = [], [], []
@@ -241,15 +401,12 @@ def make_furnace_3d(outlet_temp=370):
         ez += [c[a,2], c[b,2], None]
     fig.add_trace(go.Scatter3d(x=ex, y=ey, z=ez, mode="lines",
                                line=dict(color="slategray", width=4), name="Furnace Shell"))
-
-    # Helical coil
     t = np.linspace(0, 6 * np.pi, 350)
-    cx = 0.5 + 0.36 * np.cos(t)
-    cy = 0.5 + 0.36 * np.sin(t)
-    cz = np.linspace(0.08, 0.95, 350)
-    fig.add_trace(go.Scatter3d(x=cx, y=cy, z=cz, mode="lines",
-                               line=dict(color="gold", width=8), name="Crude Coil"))
-
+    fig.add_trace(go.Scatter3d(
+        x=0.5 + 0.36 * np.cos(t), y=0.5 + 0.36 * np.sin(t),
+        z=np.linspace(0.08, 0.95, 350), mode="lines",
+        line=dict(color="gold", width=8), name="Crude Coil"
+    ))
     fig.update_layout(
         scene=dict(
             xaxis=dict(range=[0, 1], visible=False),
@@ -258,13 +415,10 @@ def make_furnace_3d(outlet_temp=370):
             bgcolor="#111",
             camera=dict(eye=dict(x=1.5, y=1.5, z=1.1)),
         ),
-        paper_bgcolor="#111",
-        plot_bgcolor="#111",
-        font=dict(color="white"),
-        height=620,
-        margin=dict(l=0, r=0, t=40, b=0),
-        title=dict(text=f"Fired Heater — Coil Outlet ≈ {outlet_temp}°C "
-                        f"(Burners at furnace floor)", font=dict(color="white")),
+        paper_bgcolor="#111", plot_bgcolor="#111",
+        font=dict(color="white"), height=560, margin=dict(l=0, r=0, t=40, b=0),
+        title=dict(text=f"3D Fired Heater — Coil Outlet ≈ {outlet_temp} °C",
+                   font=dict(color="white")),
         updatemenus=[dict(
             type="buttons", showactive=False, x=0.02, y=0.05,
             buttons=[
@@ -279,132 +433,282 @@ def make_furnace_3d(outlet_temp=370):
     )
     return fig
 
-
-def make_tower_figure(blend, feed_bpd):
-    """
-    Atmospheric distillation column side-view: trays, cut zones, temperatures,
-    and mass out of each cut.
-    """
-    cuts = [
-        ("LPG / Off-Gas",      40, blend["LPG"],     "1000", "900", "#e74c3c"),
-        ("Light Naphtha",     100, blend["LN"],      "900",  "750", "#e67e22"),
-        ("Heavy Naphtha",     150, blend["HN"],      "750",  "600", "#f1c40f"),
-        ("Kerosene / Jet",    210, blend["Kero"],    "600",  "450", "#7fb800"),
-        ("Diesel / LGO",      280, blend["Diesel"],  "450",  "250", "#1abc9c"),
-        ("AGO / VGO",         340, blend["VGO"],     "250",  "100", "#8e44ad"),
-        ("Residue → VDU",     370, blend["Residue"], "100",  "0",   "#2c3e50"),
-    ]
+# ============================================================
+# REFINERY PRODUCTION SCHEMATIC (matches reference picture)
+# ============================================================
+def make_refinery_schematic(blend, mb, feed_bpd):
     fig = go.Figure()
+    cdu = mb["CDU"]; vdu = mb["VDU"]; fcc = mb["FCC"]
+    ref = mb["Reformer"]; hc = mb["Hydrocracker"]
+    coker = mb["Coker"]; alk = mb["Alkylation"]; prods = mb["Products"]
 
-    # Tower body
-    fig.add_shape(type="rect", x0=100, y0=0, x1=180, y1=1000,
-                  fillcolor="rgba(210,210,210,0.55)", line=dict(color="black", width=2))
+    # ---------- CDU column ----------
+    x0, x1, y0, y1 = 15, 27, 8, 80
+    add_capsule(fig, x0, x1, y0, y1, "#aed6f1", "#2471a3", 2)
+    zones = [
+        ("Residue", 12, 24), ("VGO", 24, 36), ("Diesel", 36, 46),
+        ("Kero", 46, 56), ("HN", 56, 64), ("LN", 64, 72),
+        ("LPG", 72, 76)
+    ]
+    for cut, yb, yt in zones:
+        fig.add_shape(type="rect", x0=x0 + 0.7, y0=yb, x1=x1 - 0.7, y1=yt,
+                      fillcolor=CUT_COLORS[cut], opacity=0.42, line=dict(width=0))
+    # trays
+    for y in np.arange(13, 76, 2.2):
+        fig.add_shape(type="line", x0=x0 + 0.7, y0=y, x1=x1 - 0.7, y1=y,
+                      line=dict(color="rgba(255,255,255,0.7)", width=0.7))
+    for cut, yb, yt in zones:
+        fig.add_shape(type="line", x0=x0 + 0.7, y0=yb, x1=x1 - 0.7, y1=yb,
+                      line=dict(color="rgba(30,30,30,0.65)", width=1.3))
+    # temperature labels inside CDU
+    for cut, yb, yt in zones:
+        fig.add_annotation(x=x1 - 2.2, y=(yb + yt) / 2, text=CUT_TEMP[cut],
+                           showarrow=False, font=dict(size=6.5, color="#111"),
+                           bgcolor="rgba(255,255,255,0.35)")
+    fig.add_annotation(x=21, y=43, text="Crude Distillation Unit (CDU)",
+                       showarrow=False, textangle=-90, font=dict(size=10, color="#0b3c5d"))
+    # crude feed
+    poly_arrow(fig, [(2, 30), (x0, 30)], color="#1a5276", width=2.2)
+    fig.add_annotation(x=7, y=34,
+                       text=f"Crude Oil<br>{feed_bpd:,.0f} bpd<br>API {blend['API']:.1f}, S {blend['sulfur']:.2f}%",
+                       showarrow=False, font=dict(size=8), bgcolor="rgba(255,255,255,0.8)")
+    # overhead
+    poly_arrow(fig, [(21, 80), (21, 88), (96, 88)], color="#1f618d", width=2.2)
+    fig.add_annotation(x=58, y=91,
+                       text="Gases to Fuel, LPG, petrochemical plant, etc",
+                       showarrow=False, font=dict(size=10, color="#1f618d"))
 
-    for name, temp, yld, ytop, ybot, color in cuts:
-        ytop, ybot = int(ytop), int(ybot)
-        fig.add_shape(type="rect", x0=102, y0=ybot, x1=178, y1=ytop,
-                      fillcolor=color, opacity=0.65, line=dict(width=0))
-        # Tray lines
-        for y in range(ybot + 15, ytop, 30):
-            fig.add_shape(type="line", x0=100, y0=y, x1=180, y1=y,
-                          line=dict(color="white", width=1))
-        ymid = (ytop + ybot) / 2.0
-        bpd = yld * feed_bpd / 100.0
-        fig.add_annotation(
-            x=240, y=ymid,
-            text=f"<b>{name}</b><br>T ≈ {temp} °C<br>Yield = {yld:.1f} wt%<br>≈ {bpd:,.0f} bpd",
-            showarrow=True, arrowhead=2, ax=45, ay=0, arrowcolor=color,
-            bgcolor="white", bordercolor=color, font=dict(size=11)
-        )
-        # Reflux/side-draw arrows
-        fig.add_shape(type="line", x0=180, y0=ymid, x1=210, y1=ymid,
-                      line=dict(color=color, width=3))
+    # ---------- Further-processing columns ----------
+    add_capsule(fig, 34, 38, 64, 78, "#aed6f1", "#2471a3", 1.6)   # Reformer
+    add_capsule(fig, 34, 38, 36, 50, "#aed6f1", "#2471a3", 1.6)   # FCC/HCU
+    add_capsule(fig, 34, 38, 12, 26, "#aed6f1", "#2471a3", 1.6)   # VDU/Coker
+    add_capsule(fig, 44, 48, 52, 62, "#aed6f1", "#2471a3", 1.4)   # Alkylation
+    fig.add_annotation(x=36, y=79.5, text="Further Processing\nNaphtha Reformer",
+                       showarrow=False, font=dict(size=7.5))
+    fig.add_annotation(x=36, y=51.5, text="Further Processing\nFCC / Hydrocracker",
+                       showarrow=False, font=dict(size=7.5))
+    fig.add_annotation(x=36, y=27.5, text="Further Processing\nVDU / Coker",
+                       showarrow=False, font=dict(size=7.5))
+    fig.add_annotation(x=46, y=63.5, text="Alkylation", showarrow=False, font=dict(size=7.5))
 
-    # Feed inlet arrow at bottom
-    fig.add_annotation(x=40, y=60, text="<b>Crude Feed</b><br>from heater<br>T ≈ 370 °C",
-                       showarrow=True, arrowhead=2, ax=40, ay=0,
-                       bgcolor="#f9f9f9", bordercolor="black")
-    fig.add_shape(type="line", x0=40, y0=100, x1=100, y1=100,
-                  line=dict(color="black", width=3))
+    # utilisation tags
+    for label, unit, x, y in [
+        ("Reformer", "Reformer", 36, 62),
+        ("FCC", "FCC", 36, 34),
+        ("HCU", "Hydrocracker", 40.5, 34),
+        ("Coker", "Coker", 36, 10),
+        ("Alkyl", "Alkylation", 46, 50),
+    ]:
+        util = 100.0 * mb["Feeds"][unit] / UNIT_CAPACITY[unit]
+        fig.add_annotation(x=x, y=y, text=f"{label} {util:.0f}%", showarrow=False,
+                           font=dict(size=6.5, color="#1a5276"))
+
+    # ---------- CDU side draws ----------
+    # LPG to LPG tank
+    poly_arrow(fig, [(27, 74), (52, 74.75)], color="#c0392b", width=1.8,
+               label=f"LPG {cdu['LPG']:,.0f}", lx=39, ly=76)
+    # LN to naphtha tank
+    poly_arrow(fig, [(27, 68), (48, 68), (48, 65.75), (52, 65.75)], color="#d35400",
+               width=1.8, label=f"LN {cdu['LN']:,.0f}", lx=37, ly=69.5)
+    # HN to Reformer
+    poly_arrow(fig, [(27, 60), (30, 60), (30, 70), (34, 70)], color="#b7950b",
+               width=1.8, label=f"HN {cdu['HN']:,.0f}", lx=28.2, ly=62)
+    # Kero to Jet tank
+    poly_arrow(fig, [(27, 51), (48, 51), (48, 38.75), (52, 38.75)], color="#6c9a00",
+               width=1.8, label=f"Kero {cdu['Kero']:,.0f}", lx=36, ly=52.5)
+    # Diesel to diesel tank
+    poly_arrow(fig, [(27, 41), (46, 41), (46, 29.75), (52, 29.75)], color="#148f77",
+               width=1.8, label=f"Diesel {cdu['Diesel']:,.0f}", lx=36, ly=42.5)
+    # VGO to middle FP
+    poly_arrow(fig, [(27, 30), (30, 30), (30, 44), (34, 44)], color="#7d3c98",
+               width=1.8, label=f"VGO {cdu['VGO']:,.0f}", lx=28.2, ly=37)
+    # Residue to bottom FP
+    poly_arrow(fig, [(27, 16), (30, 16), (30, 20), (34, 20)], color="#2c3e50",
+               width=1.8, label=f"Residue {cdu['Residue']:,.0f}", lx=28.2, ly=18)
+
+    # ---------- Reformer outputs ----------
+    poly_arrow(fig, [(38, 74), (48, 74), (48, 56.75), (52, 56.75)], color="#b9770e",
+               width=1.4, label=f"Reformate {ref['Reformate']:,.0f}", lx=41, ly=75.5)
+    poly_arrow(fig, [(38, 77), (41, 77), (41, 60), (44, 60)], color="#c0392b",
+               width=1.2, label=f"LPG {ref['Ref_LPG']:,.0f}", lx=39.5, ly=68)
+    poly_arrow(fig, [(38, 78), (40, 78), (40, 88)], color="#566573",
+               width=1.2, label=f"H2 {ref['Ref_H2']:,.0f}", lx=39, ly=83)
+
+    # ---------- FCC / HCU outputs ----------
+    poly_arrow(fig, [(38, 48), (46, 48), (46, 47.75), (52, 47.75)], color="#117a65",
+               width=1.4, label=f"FCC Gasoline {fcc['FCC_Gasoline']:,.0f}", lx=42, ly=49.5)
+    poly_arrow(fig, [(38, 46), (44, 46), (44, 29.75), (52, 29.75)], color="#148f77",
+               width=1.2, label=f"LCO {fcc['LCO']:,.0f}", lx=42, ly=44)
+    poly_arrow(fig, [(38, 44), (42, 44), (42, 56), (44, 56)], color="#c0392b",
+               width=1.2, label=f"FCC LPG {fcc['FCC_LPG']:,.0f}", lx=39, ly=48)
+    poly_arrow(fig, [(38, 42), (40, 42), (40, 11.75), (52, 11.75)], color="#5d6d7e",
+               width=1.2, label=f"FCC Coke {fcc['Coke']:,.0f}", lx=40, ly=30)
+    poly_arrow(fig, [(38, 40), (39, 40), (39, 88)], color="#566573",
+               width=1.0, label=f"Fuel Gas {fcc['FuelGas']:,.0f}", lx=39, ly=70)
+    poly_arrow(fig, [(38, 38), (47, 38), (47, 47.75), (52, 47.75)], color="#117a65",
+               width=1.2, label=f"HC Naphtha {hc['HC_Naphtha']:,.0f}", lx=43, ly=36)
+    poly_arrow(fig, [(38, 36), (43, 36), (43, 29.75), (52, 29.75)], color="#148f77",
+               width=1.2, label=f"HC Diesel {hc['HC_Diesel']:,.0f}", lx=41, ly=34.5)
+    poly_arrow(fig, [(38, 37), (41, 37), (41, 54), (44, 54)], color="#c0392b",
+               width=1.2, label=f"HC LPG {hc['HC_LPG']:,.0f}", lx=40, ly=42)
+
+    # ---------- VDU / Coker outputs ----------
+    # LVGO/HVGO to middle FP
+    poly_arrow(fig, [(38, 24), (41, 24), (41, 40), (38, 40)], color="#7d3c98",
+               width=1.4, label=f"LVGO/HVGO {vdu['LVGO']+vdu['HVGO']:,.0f}", lx=41.5, ly=31)
+    poly_arrow(fig, [(38, 24), (45, 24), (45, 45), (52, 47.75)], color="#117a65",
+               width=1.2, label=f"Coker Naphtha {coker['Coker_Naphtha']:,.0f}", lx=42, ly=22)
+    poly_arrow(fig, [(38, 22), (42, 22), (42, 29.75), (52, 29.75)], color="#148f77",
+               width=1.2, label=f"Coker Gasoil {coker['Coker_GasOil']:,.0f}", lx=40, ly=20)
+    poly_arrow(fig, [(38, 18), (46, 18), (46, 11.75), (52, 11.75)], color="#5d6d7e",
+               width=1.2, label=f"Coke {coker['Coker_Coke']:,.0f}", lx=42, ly=17)
+    poly_arrow(fig, [(38, 14), (48, 14), (48, 20.75), (52, 20.75)], color="#424949",
+               width=1.2, label=f"Fuel Oil {vdu['FuelOil']:,.0f}", lx=44, ly=12.5)
+    poly_arrow(fig, [(38, 13), (39.5, 13), (39.5, 88)], color="#566573",
+               width=1.0, label=f"Gas {coker['Coker_Gas']:,.0f}", lx=39.5, ly=50)
+
+    # ---------- Alkylation outputs ----------
+    poly_arrow(fig, [(48, 58), (52, 58), (52, 47.75)], color="#117a65",
+               width=1.4, label=f"Alkylate {alk['Alkylate']:,.0f}", lx=50, ly=55)
+    poly_arrow(fig, [(48, 60), (50, 60), (50, 74.75), (52, 74.75)], color="#c0392b",
+               width=1.2, label=f"Alk LPG {alk['Alk_LPG']:,.0f}", lx=49, ly=67)
+
+    # ---------- Intermediate tanks (8) ----------
+    int_x, int_w, int_h = 52, 8, 5.5
+    int_tanks = [
+        ("LPG", 72, prods["LPG"], "#f5b7b1"),
+        ("Naphtha", 63, cdu["LN"], "#fad7a0"),
+        ("Reformate", 54, ref["Reformate"], "#f9e79f"),
+        ("Gasoline comp.", 45,
+         fcc["FCC_Gasoline"] + alk["Alkylate"] + hc["HC_Naphtha"] + coker["Coker_Naphtha"],
+         "#a9dfbf"),
+        ("Jet / Kero", 36, cdu["Kero"], "#d2e68a"),
+        ("Diesel / LCO", 27,
+         cdu["Diesel"] + hc["HC_Diesel"] + fcc["LCO"] + coker["Coker_GasOil"], "#a3e4d7"),
+        ("Fuel Oil / AGO", 18, vdu["FuelOil"], "#d7bde2"),
+        ("Coke / Residue", 9, fcc["Coke"] + coker["Coker_Coke"], "#bdc3c7"),
+    ]
+    for label, yb, flow, col in int_tanks:
+        add_tank(fig, int_x, yb, int_w, int_h, label,
+                 flow_label=f"{flow:,.0f} bpd", color=col, line="#6c3483", label_size=7.5)
+
+    # ---------- Finished tanks (7) ----------
+    fin_x, fin_w, fin_h = 78, 10, 5.5
+    fin_tanks = [
+        ("Fuel Gas", 76, prods["FuelGas"], "#d6eaf8"),
+        ("LPG", 66, prods["LPG"], "#f5b7b1"),
+        ("Gasoline", 56, prods["Gasoline"], "#a9dfbf"),
+        ("Jet / Kero", 46, prods["JetKero"], "#d2e68a"),
+        ("Diesel", 36, prods["Diesel"], "#a3e4d7"),
+        ("Fuel Oil", 26, prods["FuelOil"], "#d7bde2"),
+        ("Coke", 16, prods["Coke"], "#bdc3c7"),
+    ]
+    for label, yb, flow, col in fin_tanks:
+        add_tank(fig, fin_x, yb, fin_w, fin_h, label,
+                 flow_label=f"{flow:,.0f} bpd", color=col, line="#566573", label_size=8)
+
+    # ---------- Blending lines ----------
+    blends = [
+        (52 + int_w, 74.75, fin_x, 68.75, "#c0392b"),  # LPG
+        (52 + int_w, 65.75, fin_x, 58.75, "#d35400"),  # Naphtha -> Gasoline
+        (52 + int_w, 56.75, fin_x, 58.75, "#b9770e"),  # Reformate -> Gasoline
+        (52 + int_w, 47.75, fin_x, 58.75, "#117a65"),  # Gas comp -> Gasoline
+        (52 + int_w, 38.75, fin_x, 48.75, "#6c9a00"),  # Jet
+        (52 + int_w, 29.75, fin_x, 38.75, "#148f77"),  # Diesel
+        (52 + int_w, 20.75, fin_x, 28.75, "#424949"),  # Fuel oil
+        (52 + int_w, 11.75, fin_x, 18.75, "#5d6d7e"),  # Coke
+    ]
+    for xa, ya, xb, yb, col in blends:
+        poly_arrow(fig, [(xa, ya), (xb, yb)], color=col, width=1.2, dash="dot")
+    # Fuel gas from header to finished tank
+    poly_arrow(fig, [(70, 88), (83, 88), (83, 81.5)], color="#566573",
+               width=1.2, label=f"Fuel Gas {prods['FuelGas']:,.0f}", lx=76, ly=90)
+    fig.add_annotation(x=68, y=4, text="Blending", showarrow=False,
+                       font=dict(size=12, color="#1f4e79"))
 
     fig.update_layout(
-        xaxis=dict(range=[0, 620], visible=False),
-        yaxis=dict(range=[-30, 1030], showticklabels=False, title="Column height"),
-        height=780, margin=dict(l=10, r=10, t=40, b=10),
-        title="Atmospheric Distillation Column — Trays, Temperatures & Cut Mass Flows",
+        xaxis=dict(range=[0, 100], visible=False),
+        yaxis=dict(range=[0, 100], visible=False),
+        height=1000, margin=dict(l=5, r=5, t=50, b=5),
+        title="Refinery Production Schematic — CDU Trays, Further Processing, Intermediate & Finished Product Tanks",
+        plot_bgcolor="#fbfcfd", paper_bgcolor="white",
     )
     return fig
 
+# ============================================================
+# CDU TRAY DETAIL
+# ============================================================
+def make_cdu_tray_detail(blend, mb, feed_bpd):
+    fig = go.Figure()
+    cdu = mb["CDU"]
+    x0, x1, y0, y1 = 35, 55, 5, 95
+    add_capsule(fig, x0, x1, y0, y1, "#aed6f1", "#2471a3", 2.2)
 
-def make_sankey(mb):
-    nodes = ["Crude Feed", "CDU", "VDU", "VGO Pool", "FCC", "Reformer",
-             "Hydrocracker", "Coker", "Alkylation",
-             "LPG", "Gasoline", "Jet/Kero", "Diesel", "Coke", "Fuel Gas",
-             "Vac Residue", "Heavy Naphtha"]
-    idx = {n: i for i, n in enumerate(nodes)}
-
-    links = [
-        ("Crude Feed", "CDU", mb["Feeds"]["CDU"]),
-        ("CDU", "LPG", mb["CDU"]["LPG"]),
-        ("CDU", "Jet/Kero", mb["CDU"]["Kero"]),
-        ("CDU", "Diesel", mb["CDU"]["Diesel"]),
-        ("CDU", "Heavy Naphtha", mb["CDU"]["HN"]),
-        ("CDU", "VGO Pool", mb["CDU"]["VGO"]),
-        ("CDU", "VDU", mb["CDU"]["Residue"]),
-        ("VDU", "VGO Pool", mb["VDU"]["LVGO"] + mb["VDU"]["HVGO"]),
-        ("VDU", "Vac Residue", mb["VDU"]["VacResid"]),
-        ("VGO Pool", "FCC", mb["Feeds"]["FCC"]),
-        ("VGO Pool", "Hydrocracker", mb["Feeds"]["Hydrocracker"]),
-        ("Heavy Naphtha", "Reformer", mb["Feeds"]["Reformer"]),
-        ("Vac Residue", "Coker", mb["Feeds"]["Coker"]),
-        ("FCC", "Gasoline", mb["FCC"]["FCC_Gasoline"]),
-        ("FCC", "Diesel", mb["FCC"]["LCO"]),
-        ("FCC", "LPG", mb["FCC"]["FCC_LPG"]),
-        ("FCC", "Coke", mb["FCC"]["Coke"]),
-        ("FCC", "Fuel Gas", mb["FCC"]["FuelGas"]),
-        ("Reformer", "Gasoline", mb["Reformer"]["Reformate"]),
-        ("Reformer", "LPG", mb["Reformer"]["Ref_LPG"]),
-        ("Reformer", "Fuel Gas", mb["Reformer"]["Ref_H2"]),
-        ("Hydrocracker", "Gasoline", mb["Hydrocracker"]["HC_Naphtha"]),
-        ("Hydrocracker", "Diesel", mb["Hydrocracker"]["HC_Diesel"]),
-        ("Hydrocracker", "LPG", mb["Hydrocracker"]["HC_LPG"]),
-        ("Coker", "Gasoline", mb["Coker"]["Coker_Naphtha"]),
-        ("Coker", "Diesel", mb["Coker"]["Coker_GasOil"]),
-        ("Coker", "Coke", mb["Coker"]["Coker_Coke"]),
-        ("Coker", "Fuel Gas", mb["Coker"]["Coker_Gas"]),
-        ("LPG", "Alkylation", mb["Feeds"]["Alkylation"]),
-        ("Alkylation", "Gasoline", mb["Alkylation"]["Alkylate"]),
-        ("Alkylation", "LPG", mb["Alkylation"]["Alk_LPG"]),
+    zones = [
+        ("Residue", 5, 26), ("VGO", 26, 40), ("Diesel", 40, 54),
+        ("Kero", 54, 66), ("HN", 66, 76), ("LN", 76, 85),
+        ("LPG", 85, 92)
     ]
-    # Filter zero or negative flows (Sankey rejects <=0)
-    links = [l for l in links if l[2] and l[2] > 0]
+    for cut, yb, yt in zones:
+        fig.add_shape(type="rect", x0=x0 + 0.8, y0=yb, x1=x1 - 0.8, y1=yt,
+                      fillcolor=CUT_COLORS[cut], opacity=0.40, line=dict(width=0))
+    # 24 trays
+    tray_ys = np.linspace(8, 92, 24)
+    for i, y in enumerate(tray_ys):
+        fig.add_shape(type="line", x0=x0 + 0.8, y0=y, x1=x1 - 0.8, y1=y,
+                      line=dict(color="rgba(255,255,255,0.85)", width=1.1))
+        if i % 2 == 0:
+            fig.add_annotation(x=x0 - 2.0, y=y, text=f"Tray {i+1}", showarrow=False,
+                               font=dict(size=6.5, color="#333"))
+    for cut, yb, yt in zones:
+        fig.add_shape(type="line", x0=x0 + 0.8, y0=yb, x1=x1 - 0.8, y1=yb,
+                      line=dict(color="rgba(20,20,20,0.75)", width=1.6))
 
-    fig = go.Figure(data=[go.Sankey(
-        arrangement="snap",
-        node=dict(pad=18, thickness=22, line=dict(color="black", width=0.6),
-                  label=nodes, color="rgba(58,121,178,0.7)"),
-        link=dict(source=[idx[l[0]] for l in links],
-                  target=[idx[l[1]] for l in links],
-                  value=[l[2] for l in links],
-                  color="rgba(200,120,60,0.45)")
-    )])
-    fig.update_layout(height=680, title="Refinery Material Flow (bpd)",
-                      margin=dict(l=10, r=10, t=40, b=10))
-    return fig
+    # temperature labels at zone mids
+    for cut, yb, yt in zones:
+        fig.add_annotation(x=x1 - 2.2, y=(yb + yt) / 2, text=CUT_TEMP[cut],
+                           showarrow=False, font=dict(size=8, color="#111"),
+                           bgcolor="rgba(255,255,255,0.45)")
 
+    # side draws with flows
+    draw_info = [
+        ("LPG", 88.5, 40), ("LN", 80.5, 110), ("HN", 71, 160),
+        ("Kero", 60, 210), ("Diesel", 47, 280), ("VGO", 33, 340), ("Residue", 15.5, 370)
+    ]
+    for cut, ym, temp in draw_info:
+        flow = cdu[cut]
+        yld = blend[cut]
+        poly_arrow(fig, [(x1, ym), (72, ym)], color=CUT_COLORS[cut], width=2.0)
+        fig.add_annotation(
+            x=73.5, y=ym,
+            text=f"<b>{cut}</b> — {temp} °C<br>{yld:.1f} wt% | {flow:,.0f} bpd",
+            showarrow=False, font=dict(size=8.5),
+            bgcolor="rgba(255,255,255,0.85)", bordercolor=CUT_COLORS[cut]
+        )
 
-def make_yield_bar(blend, feed_bpd):
-    labels = CUTS
-    vals = [blend[k] for k in CUTS]
-    bpd = [v * feed_bpd / 100.0 for v in vals]
-    fig = go.Figure(go.Bar(
-        x=labels, y=bpd, text=[f"{v:,.0f} bpd<br>({p:.1f}%)" for v, p in zip(bpd, vals)],
-        textposition="outside",
-        marker=dict(color=["#e74c3c", "#e67e22", "#f1c40f", "#7fb800",
-                           "#1abc9c", "#8e44ad", "#2c3e50"])
-    ))
-    fig.update_layout(height=420, yaxis_title="bbl/day",
-                      title="CDU Cut Yields from Blended Crude")
+    # feed
+    poly_arrow(fig, [(8, 15.5), (x0, 15.5)], color="#1a5276", width=2.5)
+    fig.add_annotation(x=7, y=24,
+                       text=f"Crude Feed<br>{feed_bpd:,.0f} bpd<br>T ≈ 370 °C",
+                       showarrow=False, font=dict(size=9),
+                       bgcolor="rgba(255,255,255,0.85)")
+    # overhead
+    poly_arrow(fig, [(45, 95), (45, 99), (85, 99)], color="#1f618d", width=2.2)
+    fig.add_annotation(x=65, y=101.5, text="Off-gas / LPG to gas plant",
+                       showarrow=False, font=dict(size=10, color="#1f618d"))
+    # reflux
+    poly_arrow(fig, [(40, 95), (40, 92)], color="#2874a6", width=1.6)
+    fig.add_annotation(x=37, y=97, text="Reflux", showarrow=False, font=dict(size=8))
+
+    fig.add_annotation(x=45, y=46, text="Crude Distillation Unit",
+                       showarrow=False, textangle=-90, font=dict(size=14, color="#0b3c5d"))
+    fig.update_layout(
+        xaxis=dict(range=[0, 100], visible=False),
+        yaxis=dict(range=[0, 104], visible=False),
+        height=920, margin=dict(l=5, r=5, t=50, b=5),
+        title="CDU Tray Detail — 24 Trays, Cut Zones, Temperatures & Side-Draw Mass Flows",
+        plot_bgcolor="#fbfcfd", paper_bgcolor="white",
+    )
     return fig
 
 # ============================================================
@@ -416,78 +720,88 @@ st.sidebar.markdown(
     "BSc, MSc, MPhil, PhD, FHEA, SPE, MEI, CEng"
 )
 st.sidebar.markdown("---")
-st.sidebar.header("Feed Setup")
 
-feed_bpd = st.sidebar.number_input("Crude feed rate (bpd)", min_value=10_000,
-                                   max_value=160_000, value=100_000,
-                                   step=5_000, key="sb_feed")
-
-base_crude = st.sidebar.selectbox("Base crude", list(CRUDES.keys()),
-                                   index=0, key="sb_base")
-
+st.sidebar.header("Feed & Blending")
+feed_input = st.sidebar.number_input(
+    "Crude feed rate (bpd)", min_value=10_000, max_value=160_000,
+    value=100_000, step=5_000, key="sb_feed"
+)
+base_crude = st.sidebar.selectbox("Base crude", list(CRUDES.keys()), index=0, key="sb_base")
 enable_blend = st.sidebar.toggle("Enable crude blending", value=True, key="sb_blend_on")
 
-blend_components = [(base_crude, 1.0)]
+partner1 = base_crude
+ratio1 = 0
+partner2 = "—none—"
+ratio2 = 0
 if enable_blend:
-    st.sidebar.markdown("**Blend partner 1**")
-    partner1 = st.sidebar.selectbox("Crude B", list(CRUDES.keys()),
-                                     index=list(CRUDES.keys()).index("Plutonio (Angola)"),
-                                     key="sb_partner1")
+    partner1 = st.sidebar.selectbox(
+        "Crude B", list(CRUDES.keys()),
+        index=list(CRUDES.keys()).index("Plutonio (Angola)"), key="sb_partner1"
+    )
     ratio1 = st.sidebar.slider("Crude B share (%)", 0, 100, 30, 5, key="sb_ratio1")
-    st.sidebar.markdown("**Blend partner 2 (optional)**")
-    partner2 = st.sidebar.selectbox("Crude C", ["—none—"] + list(CRUDES.keys()),
-                                     index=0, key="sb_partner2")
-    ratio2 = st.sidebar.slider("Crude C share (%)", 0, 60, 0, 5, key="sb_ratio2")
-    remaining = max(0, 100 - ratio1 - ratio2)
-    if remaining <= 0:
-        ratio1 = min(ratio1, 100)
-    blend_components = [(base_crude, remaining / 100.0)]
-    if ratio1 > 0:
-        blend_components.append((partner1, ratio1 / 100.0))
-    if ratio2 > 0 and partner2 != "—none—":
-        blend_components.append((partner2, ratio2 / 100.0))
+    partner2 = st.sidebar.selectbox(
+        "Crude C", ["—none—"] + list(CRUDES.keys()), index=0, key="sb_partner2"
+    )
+    ratio2 = st.sidebar.slider("Crude C share (%)", 0, 100, 0, 5, key="sb_ratio2")
 
+autofeed = st.sidebar.toggle("Run at max feasible feed for this blend", value=False, key="sb_autofeed")
 show_signature = st.sidebar.toggle("Show signature in footer", value=True, key="sb_sig")
 
-st.sidebar.markdown("---")
-st.sidebar.caption("Upload assays on Tab 5 to extend the crude library.")
+# Build blend components
+if enable_blend:
+    remaining = max(0, 100 - ratio1 - ratio2)
+    components = [(base_crude, remaining / 100.0)]
+    if ratio1 > 0:
+        components.append((partner1, ratio1 / 100.0))
+    if partner2 != "—none—" and ratio2 > 0:
+        components.append((partner2, ratio2 / 100.0))
+else:
+    components = [(base_crude, 1.0)]
+
+blend_unit = blend_crudes(components, 1.0)
+mb_unit = material_balance(blend_unit, 1.0)
+ratios_curr = {u: UNIT_CAPACITY[u] / mb_unit["Feeds"][u] for u in UNIT_CAPACITY if mb_unit["Feeds"][u] > 0}
+Fmax_curr = min(ratios_curr.values())
+bottleneck_curr = min(ratios_curr, key=ratios_curr.get)
+
+effective_feed = Fmax_curr if autofeed else float(feed_input)
+st.sidebar.caption(
+    f"Feasible max feed for this blend: **{Fmax_curr:,.0f} bpd**  \n"
+    f"Bottleneck: **{bottleneck_curr}**  \n"
+    f"Effective feed used: **{effective_feed:,.0f} bpd**"
+)
+
+blend = blend_crudes(components, effective_feed)
+mb = material_balance(blend, effective_feed)
+util_df = utilization_table(mb)
 
 # ============================================================
 # HEADER
 # ============================================================
 st.markdown('<h1 class="main-title">Refinery Simulator — Crude Blending, '
-            'Distillation & Material Balance</h1>', unsafe_allow_html=True)
+            'CDU Trays & Material Balance</h1>', unsafe_allow_html=True)
 st.markdown('<p class="signature-line">Dr. Amjad A Shah, BSc, MSc, MPhil, PhD, '
             'FHEA, SPE, MEI, CEng</p>', unsafe_allow_html=True)
 
 # ============================================================
-# COMPUTE BLEND & MATERIAL BALANCE
-# ============================================================
-blend = blend_crudes(blend_components, feed_bpd)
-mb = material_balance(blend, feed_bpd)
-util_df = utilization_table(mb)
-
-# ============================================================
 # TABS
 # ============================================================
-t_vis, t_blend, t_mb, t_util, t_io = st.tabs(
-    ["🔥 Refinery Visuals", "🧪 Crude & Blending", "📊 Material Balance",
-     "⚙️ Utilization", "📁 Excel I/O"]
-)
+t_vis, t_blend, t_mb, t_util, t_opt, t_io = st.tabs([
+    "🔥 Refinery Visuals", "🧪 Crude & Blending", "📊 Material Balance",
+    "⚙️ Utilization", "🎯 Optimum Blend", "📁 Excel I/O"
+])
 
 # ------------------------------------------------------------
 # TAB 1 — VISUALS
 # ------------------------------------------------------------
 with t_vis:
-    st.subheader("Refinery Visual Overview")
-    col_a, col_b = st.columns([1, 1])
+    st.subheader("Refinery Production Schematic")
+    st.plotly_chart(make_refinery_schematic(blend, mb, effective_feed), use_container_width=True)
+    col_a, col_b = st.columns([1, 1.2])
     with col_a:
         st.plotly_chart(make_furnace_3d(outlet_temp=370), use_container_width=True)
     with col_b:
-        st.plotly_chart(make_tower_figure(blend, feed_bpd), use_container_width=True)
-
-    st.markdown("---")
-    st.plotly_chart(make_sankey(mb), use_container_width=True)
+        st.plotly_chart(make_cdu_tray_detail(blend, mb, effective_feed), use_container_width=True)
 
 # ------------------------------------------------------------
 # TAB 2 — CRUDE & BLENDING
@@ -495,26 +809,20 @@ with t_vis:
 with t_blend:
     st.subheader("Crude Assay & Blend Composition")
     left, right = st.columns([1, 1])
-
     with left:
-        st.markdown("**Blend recipe**")
+        st.markdown("**Blend recipe (normalised)**")
+        total_w = sum(f for _, f in components) or 1.0
         df_recipe = pd.DataFrame([
-            dict(Crude=n, Share_pct=round(f * 100, 1))
-            for n, f in blend_components
+            dict(Crude=n, Share_pct=round(100 * f / total_w, 1))
+            for n, f in components
         ])
         st.dataframe(df_recipe, use_container_width=True, hide_index=True)
 
-        # Assay comparison table
         rows = []
-        for n, _ in blend_components:
+        for n, _ in components:
             c = CRUDES[n]
-            rows.append({
-                "Crude": n,
-                "API": c["API"],
-                "Sulfur wt%": c["sulfur"],
-                **{k: c[k] for k in CUTS},
-                "$/bbl": c["price"],
-            })
+            rows.append({"Crude": n, "API": c["API"], "Sulfur wt%": c["sulfur"],
+                         **{k: c[k] for k in CUTS}, "$/bbl": c["price"]})
         rows.append({
             "Crude": "▶ BLEND",
             "API": round(blend["API"], 2),
@@ -524,10 +832,17 @@ with t_blend:
         })
         st.markdown("**Assays (wt%)**")
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
     with right:
-        st.plotly_chart(make_yield_bar(blend, feed_bpd), use_container_width=True)
-
+        bpd_cuts = [mb["CDU"][k] for k in CUTS]
+        fig_y = go.Figure(go.Bar(
+            x=CUTS, y=bpd_cuts,
+            text=[f"{v:,.0f} bpd<br>({p:.1f}%)" for v, p in zip(bpd_cuts, [blend[k] for k in CUTS])],
+            textposition="outside",
+            marker=dict(color=[CUT_COLORS[k] for k in CUTS])
+        ))
+        fig_y.update_layout(height=420, yaxis_title="bbl/day",
+                            title="CDU Cut Yields from Blended Crude")
+        st.plotly_chart(fig_y, use_container_width=True)
         c1, c2, c3 = st.columns(3)
         c1.metric("Blend API", f"{blend['API']:.2f}")
         c2.metric("Blend sulfur", f"{blend['sulfur']:.3f} wt%")
@@ -538,80 +853,56 @@ with t_blend:
 # ------------------------------------------------------------
 with t_mb:
     st.subheader("Material Balance — CDU → VDU → Downstream Units")
-    st.caption(f"Feed = {feed_bpd:,.0f} bpd. All flows in bpd. "
-               f"Closure = {mb['Products']['Closure']:,.0f} bpd "
-               f"({100*mb['Products']['Closure']/feed_bpd:.2f}% of feed).")
+    st.caption(
+        f"Effective feed = {effective_feed:,.0f} bpd. Closure = "
+        f"{mb['Products']['Closure']:,.0f} bpd "
+        f"({100 * mb['Products']['Closure'] / effective_feed:.2f}% of feed)."
+    )
+    show_all = st.toggle("Show all unit tables", value=True, key="mb_show_all")
+    if show_all:
+        st.markdown("#### 1. Crude Distillation Unit (CDU)")
+        cdu_df = pd.DataFrame([
+            {"Cut": k, "Yield wt%": round(blend[k], 2),
+             "Mass flow (bpd)": round(mb["CDU"][k], 0)}
+            for k in CUTS
+        ])
+        st.dataframe(cdu_df, use_container_width=True, hide_index=True)
 
-    # CDU
-    st.markdown("#### 1. Crude Distillation Unit (CDU)")
-    cdu_df = pd.DataFrame([
-        {"Cut": k, "Yield wt%": round(blend[k], 2),
-         "Mass flow (bpd)": round(mb["CDU"][k], 0)}
-        for k in CUTS
-    ])
-    st.dataframe(cdu_df, use_container_width=True, hide_index=True)
+        st.markdown("#### 2. Vacuum Distillation Unit (VDU)")
+        vdu_df = pd.DataFrame([
+            {"Product": k, "Flow (bpd)": round(v, 0)}
+            for k, v in mb["VDU"].items()
+        ])
+        st.dataframe(vdu_df, use_container_width=True, hide_index=True)
 
-    # VDU
-    st.markdown("#### 2. Vacuum Distillation Unit (VDU) — fed from CDU residue")
-    vdu_df = pd.DataFrame([
-        {"Product": k, "Flow (bpd)": round(v, 0)}
-        for k, v in mb["VDU"].items()
-    ])
-    st.dataframe(vdu_df, use_container_width=True, hide_index=True)
+        for title, key in [
+            ("3. Fluid Catalytic Cracker (FCC)", "FCC"),
+            ("4. Catalytic Reformer", "Reformer"),
+            ("5. Hydrocracker", "Hydrocracker"),
+            ("6. Delayed Coker", "Coker"),
+            ("7. Alkylation", "Alkylation"),
+        ]:
+            st.markdown(f"#### {title}")
+            st.caption(f"Feed = {mb['Feeds'][key]:,.0f} bpd")
+            st.dataframe(pd.DataFrame([
+                {"Product": k, "Flow (bpd)": round(v, 0)}
+                for k, v in mb[key].items()
+            ]), use_container_width=True, hide_index=True)
 
-    # FCC
-    st.markdown("#### 3. Fluid Catalytic Cracker (FCC) — fed from VGO pool")
-    st.caption(f"FCC feed = {mb['Feeds']['FCC']:,.0f} bpd")
-    fcc_df = pd.DataFrame([{"Product": k, "Flow (bpd)": round(v, 0)}
-                           for k, v in mb["FCC"].items()])
-    st.dataframe(fcc_df, use_container_width=True, hide_index=True)
+        st.markdown("#### 8. Final Product Pools")
+        prod_df = pd.DataFrame([
+            {"Product": k, "Flow (bpd)": round(mb["Products"][k], 0),
+             "Yield wt% of crude": round(100 * mb["Products"][k] / effective_feed, 2)}
+            for k in PRODUCT_PRICES.keys()
+        ])
+        st.dataframe(prod_df, use_container_width=True, hide_index=True)
+        st.metric("Losses (bpd)", f"{mb['Products']['Losses']:,.0f}")
 
-    # Reformer
-    st.markdown("#### 4. Catalytic Reformer — fed from heavy naphtha")
-    st.caption(f"Reformer feed = {mb['Feeds']['Reformer']:,.0f} bpd")
-    ref_df = pd.DataFrame([{"Product": k, "Flow (bpd)": round(v, 0)}
-                           for k, v in mb["Reformer"].items()])
-    st.dataframe(ref_df, use_container_width=True, hide_index=True)
-
-    # Hydrocracker
-    st.markdown("#### 5. Hydrocracker — fed from VGO pool")
-    st.caption(f"Hydrocracker feed = {mb['Feeds']['Hydrocracker']:,.0f} bpd")
-    hc_df = pd.DataFrame([{"Product": k, "Flow (bpd)": round(v, 0)}
-                          for k, v in mb["Hydrocracker"].items()])
-    st.dataframe(hc_df, use_container_width=True, hide_index=True)
-
-    # Coker
-    st.markdown("#### 6. Delayed Coker — fed from vacuum residue")
-    st.caption(f"Coker feed = {mb['Feeds']['Coker']:,.0f} bpd")
-    ck_df = pd.DataFrame([{"Product": k, "Flow (bpd)": round(v, 0)}
-                          for k, v in mb["Coker"].items()])
-    st.dataframe(ck_df, use_container_width=True, hide_index=True)
-
-    # Alkylation
-    st.markdown("#### 7. Alkylation — LPG from FCC + Reformer + Hydrocracker")
-    st.caption(f"Alkylation feed = {mb['Feeds']['Alkylation']:,.0f} bpd")
-    alk_df = pd.DataFrame([{"Product": k, "Flow (bpd)": round(v, 0)}
-                           for k, v in mb["Alkylation"].items()])
-    st.dataframe(alk_df, use_container_width=True, hide_index=True)
-
-    # Products
-    st.markdown("#### 8. Final Product Pools")
-    prod_df = pd.DataFrame([
-        {"Product": k, "Flow (bpd)": round(v, 0),
-         "Yield wt% of crude": round(100*v/feed_bpd, 2)}
-        for k, v in mb["Products"].items()
-        if k not in ("Closure",)
-    ])
-    st.dataframe(prod_df, use_container_width=True, hide_index=True)
-
-    # Bar chart
-    pp = {k: v for k, v in mb["Products"].items()
-          if k not in ("Total", "Losses", "Closure")}
+    pp = {k: mb["Products"][k] for k in PRODUCT_PRICES.keys()}
     fig_p = go.Figure(go.Bar(x=list(pp.keys()), y=list(pp.values()),
                              marker_color=["#e67e22", "#27ae60", "#2980b9",
-                                           "#8e44ad", "#7f8c8d", "#34495e"]))
-    fig_p.update_layout(title="Final product slate", height=400,
-                        yaxis_title="bpd")
+                                           "#8e44ad", "#7f8c8d", "#34495e", "#16a085"]))
+    fig_p.update_layout(title="Final product slate", height=400, yaxis_title="bpd")
     st.plotly_chart(fig_p, use_container_width=True)
 
 # ------------------------------------------------------------
@@ -622,96 +913,266 @@ with t_util:
     st.dataframe(util_df, use_container_width=True, hide_index=True)
 
     fig_u = go.Figure()
-    fig_u.add_trace(go.Bar(x=util_df["Unit"], y=util_df["Utilization_pct"],
-                           text=[f"{v:.1f}%" for v in util_df["Utilization_pct"]],
-                           textposition="outside",
-                           marker=dict(color=["#2ecc71" if v <= 100 else "#e74c3c"
-                                              for v in util_df["Utilization_pct"]])))
+    fig_u.add_trace(go.Bar(
+        x=util_df["Unit"], y=util_df["Utilization_pct"],
+        text=[f"{v:.1f}%" for v in util_df["Utilization_pct"]],
+        textposition="outside",
+        marker=dict(color=["#2ecc71" if v <= 100 else "#e74c3c"
+                           for v in util_df["Utilization_pct"]])
+    ))
     fig_u.add_hline(y=100, line_dash="dash", line_color="red",
                     annotation_text="Design capacity")
     fig_u.update_layout(height=420, yaxis_title="Utilization %",
                         title="Utilization of each refinery unit")
     st.plotly_chart(fig_u, use_container_width=True)
 
-    # ---- Blending improvement comparison ----
+    st.info(
+        f"Current blend: max feasible feed = **{Fmax_curr:,.0f} bpd**, "
+        f"bottleneck = **{bottleneck_curr}**. "
+        f"Effective feed used = **{effective_feed:,.0f} bpd**."
+    )
+
     st.markdown("---")
     st.markdown("### Blending impact: single-crude vs blended")
-    if enable_blend and len(blend_components) > 1:
-        base_single = blend_crudes([(base_crude, 1.0)], feed_bpd)
-        mb_single = material_balance(base_single, feed_bpd)
+    compare = st.toggle("Compare with single-crude base", value=True, key="util_compare")
+    if compare:
+        base_sel = st.selectbox("Single-crude base for comparison",
+                                list(CRUDES.keys()),
+                                index=list(CRUDES.keys()).index(base_crude),
+                                key="util_base_sel")
+        base_single = blend_crudes([(base_sel, 1.0)], effective_feed)
+        mb_single = material_balance(base_single, effective_feed)
         util_single = utilization_table(mb_single)
 
-        # Compare high-value products (gasoline + diesel + jet)
         hv_single = (mb_single["Products"]["Gasoline"] +
                      mb_single["Products"]["Diesel"] +
                      mb_single["Products"]["JetKero"])
         hv_blend = (mb["Products"]["Gasoline"] +
                     mb["Products"]["Diesel"] +
                     mb["Products"]["JetKero"])
-
         c1, c2, c3 = st.columns(3)
-        c1.metric("High-value products — single crude",
-                  f"{hv_single:,.0f} bpd")
+        c1.metric("High-value products — single", f"{hv_single:,.0f} bpd")
         c2.metric("High-value products — blend", f"{hv_blend:,.0f} bpd")
         c3.metric("Delta", f"{hv_blend - hv_single:+,.0f} bpd")
 
-        # Side-by-side utilization
         cmp_df = util_single.merge(util_df, on="Unit", suffixes=("_single", "_blend"))
         cmp_df["delta_pct"] = cmp_df["Utilization_pct_blend"] - cmp_df["Utilization_pct_single"]
         st.dataframe(cmp_df[["Unit", "Utilization_pct_single", "Utilization_pct_blend",
                              "delta_pct"]].round(1),
                      use_container_width=True, hide_index=True)
 
-        # Residue reduction
-        res_single = mb_single["Blend"]["Residue"]
-        res_blend = blend["Residue"]
-        st.markdown(f"- Residue yield: **{res_single:.1f}% → {res_blend:.1f}%** "
-                    f"(Δ {res_blend - res_single:+.1f} wt%)")
-        # Crack spread value proxy
-        base_value = hv_single * 95 + mb_single["Products"]["Coke"] * 20
-        blend_value = hv_blend * 95 + mb["Products"]["Coke"] * 20
-        st.markdown(f"- Estimated gross product value uplift: "
-                    f"**${(blend_value - base_value)/1000:,.0f} k/day** "
-                    f"(at $95/bbl high-value, $20/t coke proxy)")
+# ------------------------------------------------------------
+# TAB 5 — OPTIMUM BLEND
+# ------------------------------------------------------------
+with t_opt:
+    st.subheader("🎯 Optimum Blend — Maximising Capacity Utilisation")
+    with st.expander("Optimisation logic — how the optimum is found", expanded=True):
+        st.markdown("""
+        **1. Unit feeds scale linearly with crude feed for a fixed blend.**  
+        For blend fraction vector **w**, each unit feed per barrel is `f_u(w)`
+        (CDU = 1; VDU = residue yield; FCC = HCU = 0.5·(VGO + 0.55·Residue);
+        Coker = 0.405·Residue; Reformer = HN; Alkylation = 0.15·FCC + 0.12·HN + 0.15·HCU).
+
+        **2. Maximum feasible feed for a blend:**
+        """)
+        st.latex(r"F_{max}(\mathbf{w}) = \min_u \frac{Capacity_u}{f_u(\mathbf{w})}")
+        st.markdown("""
+        The unit achieving the minimum is the **bottleneck**. At `F_max` the
+        bottleneck is at 100% utilisation and all other units are below 100%.
+
+        **3. Blending changes the bottleneck.**  
+        Heavy crudes (Kuito, Dalia, Maya) raise residue/VGO → VDU, Coker, HCU and
+        FCC load, lowering `F_max`. Light crudes (WTI, Plutonio, Saharan Blend)
+        reduce residue/VGO and relieve those units, allowing the CDU to reach
+        100% utilisation.
+
+        **4. Search.** The simplex of blend fractions is searched on a 5% grid
+        (10% for 4 crudes). Objective options:
+        - *Maximise throughput*: maximise `F_max(w)`; ties broken by daily gross margin.
+        - *Maximise daily gross margin*: maximise `F_max(w) × (GPW(w) − crude cost(w))`.
+
+        **5. Constraints.** All unit feeds ≤ design capacity; CDU ≤ 150,000 bpd;
+        blend fractions sum to 1; no negative flows.
+        """)
+
+    opt_default = list(dict.fromkeys([base_crude, "Plutonio (Angola)", "Dalia (Angola)"]))
+    opt_crudes = st.multiselect(
+        "Crudes to consider (max 4)", list(CRUDES.keys()),
+        default=opt_default, key="opt_crudes"
+    )
+    if len(opt_crudes) == 0:
+        opt_crudes = [base_crude]
+    if len(opt_crudes) > 4:
+        st.warning("Using the first 4 selected crudes for the grid search.")
+        opt_crudes = opt_crudes[:4]
+
+    objective = st.radio(
+        "Optimisation objective",
+        ["Maximise throughput (capacity utilisation)", "Maximise daily gross margin"],
+        horizontal=True, key="opt_obj"
+    )
+    obj_key = "throughput" if objective.startswith("Maximise throughput") else "margin"
+    step = 5 if len(opt_crudes) <= 3 else 10
+
+    best, all_results = optimize_blend(opt_crudes, obj_key, step)
+
+    if best is None:
+        st.error("No feasible recipe found.")
     else:
-        st.info("Enable blending in the sidebar to see the single-crude vs "
-                "blend comparison.")
+        recipe_txt = " + ".join(f"{p:.0f}% {n}" for n, p in best["recipe"])
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Optimum recipe", recipe_txt)
+        c2.metric("Max feasible feed", f"{best['Fmax']:,.0f} bpd")
+        c3.metric("Bottleneck unit", best["bottleneck"])
+        c4.metric("Daily gross margin", f"${best['daily_margin']:,.0f}")
+
+        # apply button
+        def apply_opt(recipe):
+            st.session_state["sb_base"] = recipe[0][0]
+            st.session_state["sb_blend_on"] = True
+            if len(recipe) >= 2:
+                st.session_state["sb_partner1"] = recipe[1][0]
+                st.session_state["sb_ratio1"] = int(round(recipe[1][1]))
+            else:
+                st.session_state["sb_partner1"] = recipe[0][0]
+                st.session_state["sb_ratio1"] = 0
+            if len(recipe) >= 3:
+                st.session_state["sb_partner2"] = recipe[2][0]
+                st.session_state["sb_ratio2"] = int(round(recipe[2][1]))
+            else:
+                st.session_state["sb_partner2"] = "—none—"
+                st.session_state["sb_ratio2"] = 0
+            if len(recipe) >= 4:
+                # 4th crude cannot be represented by sidebar (only 2 partners);
+                # keep first 3 and note this in UI.
+                pass
+
+        st.button("Apply optimum blend to sidebar", on_click=apply_opt,
+                  args=(best["recipe"],), key="opt_apply_btn")
+        if len(best["recipe"]) >= 4:
+            st.caption("Note: sidebar supports base + 2 partners; the 4th component "
+                       "is omitted when applying — reduce to 3 crudes for exact transfer.")
+
+        # At optimum utilisation table
+        mb_opt = material_balance(best["blend"], best["Fmax"])
+        util_opt = utilization_table(mb_opt)
+        st.markdown("#### Unit utilisation at optimum (feed = max feasible)")
+        st.dataframe(util_opt, use_container_width=True, hide_index=True)
+
+        fig_opt = go.Figure(go.Bar(
+            x=util_opt["Unit"], y=util_opt["Utilization_pct"],
+            text=[f"{v:.1f}%" for v in util_opt["Utilization_pct"]],
+            textposition="outside",
+            marker=dict(color=["#2ecc71" if v <= 100 else "#e74c3c"
+                               for v in util_opt["Utilization_pct"]])
+        ))
+        fig_opt.add_hline(y=100, line_dash="dash", line_color="red")
+        fig_opt.update_layout(height=400, yaxis_title="Utilisation %",
+                              title="Optimum blend — unit utilisation")
+        st.plotly_chart(fig_opt, use_container_width=True)
+
+        # Current vs optimum
+        st.markdown("### Current blend vs optimum")
+        cur_hv = (mb["Products"]["Gasoline"] + mb["Products"]["Diesel"] + mb["Products"]["JetKero"])
+        opt_hv = (mb_opt["Products"]["Gasoline"] + mb_opt["Products"]["Diesel"] + mb_opt["Products"]["JetKero"])
+        cur_gpw = sum(mb["Products"][k] * PRODUCT_PRICES[k] for k in PRODUCT_PRICES) / effective_feed
+        cur_margin = (cur_gpw - blend["price"]) * effective_feed
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Current F_max", f"{Fmax_curr:,.0f} bpd")
+        c2.metric("Optimum F_max", f"{best['Fmax']:,.0f} bpd",
+                  delta=f"{best['Fmax'] - Fmax_curr:+,.0f}")
+        c3.metric("Current bottleneck", bottleneck_curr)
+        c4, c5, c6 = st.columns(3)
+        c4.metric("Current daily margin", f"${cur_margin:,.0f}")
+        c5.metric("Optimum daily margin", f"${best['daily_margin']:,.0f}",
+                  delta=f"${best['daily_margin'] - cur_margin:+,.0f}")
+        c6.metric("High-value delta", f"{opt_hv - cur_hv:+,.0f} bpd")
+
+        # Throughput vs blend share curve (for 2 crudes)
+        if len(opt_crudes) == 2:
+            shares = np.arange(0, 101, 2)
+            fmaxs, bots = [], []
+            for s in shares:
+                rec = [(opt_crudes[0], 100 - s), (opt_crudes[1], s)]
+                rec = [(n, p) for n, p in rec if p > 0]
+                ev = evaluate_recipe(rec)
+                fmaxs.append(ev["Fmax"])
+                bots.append(ev["bottleneck"])
+            fig_c = go.Figure()
+            fig_c.add_trace(go.Scatter(x=shares, y=fmaxs, mode="lines+markers",
+                                       line=dict(color="#1f4e79", width=2.5),
+                                       text=bots, hovertemplate="Share B: %{x}%<br>Fmax: %{y:,.0f}<br>Bottleneck: %{text}<extra></extra>"))
+            fig_c.add_vline(x=ratio1, line_dash="dash", line_color="orange",
+                            annotation_text="Current share")
+            opt_share = next((p for n, p in best["recipe"] if n == opt_crudes[1]), None)
+            if opt_share is not None:
+                fig_c.add_vline(x=opt_share, line_dash="dot", line_color="green",
+                                annotation_text="Optimum")
+            fig_c.update_layout(height=420, xaxis_title=f"{opt_crudes[1]} share (%)",
+                                yaxis_title="Max feasible feed (bpd)",
+                                title="Throughput vs blend share — bottleneck shifts with blend")
+            st.plotly_chart(fig_c, use_container_width=True)
+
+        # Top recipes
+        if st.toggle("Show top recipes table", value=True, key="opt_show_top"):
+            sorted_res = sorted(all_results, key=lambda r: (r["Fmax"], r["daily_margin"]), reverse=True)
+            rows = []
+            for r in sorted_res[:15]:
+                rows.append({
+                    "Recipe": " + ".join(f"{p:.0f}% {n}" for n, p in r["recipe"]),
+                    "F_max (bpd)": round(r["Fmax"], 0),
+                    "CDU util %": round(100 * r["Fmax"] / UNIT_CAPACITY["CDU"], 1),
+                    "Bottleneck": r["bottleneck"],
+                    "Bottleneck util %": round(100 * r["Fmax"] * r["feeds"][r["bottleneck"]] / UNIT_CAPACITY[r["bottleneck"]], 1),
+                    "Daily margin $": round(r["daily_margin"], 0),
+                })
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+        with st.expander("Why this optimum? — bottleneck diagnosis", expanded=True):
+            st.markdown(f"""
+            - **Current blend bottleneck:** `{bottleneck_curr}` at
+              `{100 * Fmax_curr * mb_unit['Feeds'][bottleneck_curr] / UNIT_CAPACITY[bottleneck_curr]:.1f}%` utilisation,
+              limiting feed to **{Fmax_curr:,.0f} bpd**.
+            - **Optimum recipe:** {recipe_txt}.
+            - **Optimum bottleneck:** `{best['bottleneck']}` — at `F_max` this unit reaches 100%.
+            - **Mechanism:** blending changes the CDU cut slate. Heavy crudes raise
+              residue and VGO, loading VDU / Coker / HCU / FCC; light crudes lower
+              them. The optimiser selects the mix that keeps every unit at or below
+              design capacity while pushing CDU utilisation to the highest feasible value.
+            - **Throughput gain:** {best['Fmax'] - Fmax_curr:+,.0f} bpd
+              ({(best['Fmax'] / Fmax_curr - 1) * 100:+.1f}%).
+            - **Daily margin change:** ${best['daily_margin'] - cur_margin:+,.0f}.
+            """)
 
 # ------------------------------------------------------------
-# TAB 5 — EXCEL I/O
+# TAB 6 — EXCEL I/O
 # ------------------------------------------------------------
 with t_io:
     st.subheader("Excel Assay Upload & Material Balance Export")
     st.markdown("#### Upload a crude assay (.xlsx)")
-    st.caption("Format 1 (horizontal): one row, columns "
-               "`Name, API, Sulfur, LPG, LN, HN, Kero, Diesel, VGO, Residue` (all wt%).  "
-               "Format 2 (vertical): two columns `Cut, Yield` — API/Sulfur/Price may be added.")
-    uploaded = st.file_uploader("Upload assay Excel file",
-                                 type=["xlsx", "xls"], key="io_upload")
-
+    st.caption(
+        "Format 1 (horizontal): one row with columns "
+        "`Name, API, Sulfur, LPG, LN, HN, Kero, Diesel, VGO, Residue` (wt%). "
+        "Format 2 (vertical): two columns `Cut, Yield`."
+    )
+    uploaded = st.file_uploader("Upload assay Excel file", type=["xlsx", "xls"], key="io_upload")
     if uploaded is not None:
         try:
             df_up = pd.read_excel(uploaded)
             cols_lower = {c.lower(): c for c in df_up.columns}
             parsed = None
-
-            # Detect horizontal format
             if "api" in cols_lower and "lpg" in cols_lower:
                 row = df_up.iloc[0]
                 parsed = {
                     "region": "Uploaded",
                     "API": float(row[cols_lower.get("api", "API")]),
                     "sulfur": float(row[cols_lower.get("sulfur", "Sulfur")]),
-                    "price": float(row[cols_lower.get("price", "Price")]
-                                   if "price" in cols_lower else 75.0),
+                    "price": float(row[cols_lower.get("price", "Price")]) if "price" in cols_lower else 75.0,
                 }
                 for k in CUTS:
                     parsed[k] = float(row[cols_lower[k.lower()]])
-
-            # Detect vertical format
             elif "cut" in cols_lower and "yield" in cols_lower:
-                parsed = {"region": "Uploaded", "API": 32.0, "sulfur": 0.5,
-                          "price": 75.0}
+                parsed = {"region": "Uploaded", "API": 32.0, "sulfur": 0.5, "price": 75.0}
                 for k in CUTS:
                     parsed[k] = 0.0
                 for _, r in df_up.iterrows():
@@ -721,17 +1182,19 @@ with t_io:
                         if cut.lower() == k.lower():
                             parsed[k] = yld
                             break
-
             if parsed:
-                # Normalize yields
                 s = sum(parsed[k] for k in CUTS)
                 if s > 0 and abs(s - 100) > 0.01:
                     for k in CUTS:
                         parsed[k] = parsed[k] * 100.0 / s
-                name_key = f"Uploaded — {uploaded.name} — {len(CRUDES)+1}"
-                CRUDES[name_key] = parsed
-                st.success(f"Added **{name_key}** to the crude library. "
-                           f"Reload or reselect to see it in the sidebar.")
+                name_key = f"Uploaded — {uploaded.name}"
+                if name_key not in CRUDES:
+                    CRUDES[name_key] = parsed
+                    st.success(f"Added **{name_key}** to the crude library. "
+                               f"It will appear in the sidebar after the next interaction.")
+                    st.rerun()
+                else:
+                    st.info(f"**{name_key}** already in the library.")
             else:
                 st.error("Could not parse Excel — check columns.")
         except Exception as e:
@@ -745,25 +1208,27 @@ with t_io:
         with pd.ExcelWriter(buf, engine="xlsxwriter") as writer:
             wb = writer.book
             hdr = wb.add_format({"bold": True, "bg_color": "#1f4e79",
-                                  "font_color": "white", "border": 1})
+                                 "font_color": "white", "border": 1})
             # Summary
+            total_w = sum(f for _, f in components) or 1.0
             summary = pd.DataFrame([
-                {"Field": "Feed rate (bpd)", "Value": feed_bpd},
+                {"Field": "Effective feed rate (bpd)", "Value": effective_feed},
                 {"Field": "Base crude", "Value": base_crude},
-                {"Field": "Blend", "Value": ", ".join(
-                    f"{n} {f*100:.1f}%" for n, f in blend_components)},
+                {"Field": "Blend", "Value": " + ".join(
+                    f"{100*f/total_w:.1f}% {n}" for n, f in components)},
                 {"Field": "Blend API", "Value": round(blend["API"], 2)},
                 {"Field": "Blend sulfur wt%", "Value": round(blend["sulfur"], 3)},
                 {"Field": "Blended cost $/bbl", "Value": round(blend["price"], 2)},
-                {"Field": "Product closure (bpd)",
-                 "Value": round(mb["Products"]["Closure"], 0)},
+                {"Field": "Product closure (bpd)", "Value": round(mb["Products"]["Closure"], 0)},
                 {"Field": "Closure % of feed",
-                 "Value": round(100*mb["Products"]["Closure"]/feed_bpd, 2)},
+                 "Value": round(100 * mb["Products"]["Closure"] / effective_feed, 2)},
+                {"Field": "Feasible max feed (bpd)", "Value": round(Fmax_curr, 0)},
+                {"Field": "Bottleneck", "Value": bottleneck_curr},
             ])
             summary.to_excel(writer, sheet_name="Summary", index=False, startrow=1)
+            ws = writer.sheets["Summary"]
             for c, col in enumerate(summary.columns):
-                summary_w = writer.sheets["Summary"]
-                summary_w.write(0, c, col, hdr)
+                ws.write(0, c, col, hdr)
 
             # CDU
             pd.DataFrame([
@@ -771,32 +1236,61 @@ with t_io:
                  "BPD": round(mb["CDU"][k], 0)} for k in CUTS
             ]).to_excel(writer, sheet_name="CDU", index=False)
 
-            # Downstream units
-            for unit_name in ["VDU", "FCC", "Reformer", "Hydrocracker",
-                              "Coker", "Alkylation"]:
-                df_u = pd.DataFrame([
+            # Units
+            for unit_name in ["VDU", "FCC", "Reformer", "Hydrocracker", "Coker", "Alkylation"]:
+                pd.DataFrame([
                     {"Product": k, "BPD": round(v, 0)}
                     for k, v in mb[unit_name].items()
-                ])
-                df_u.to_excel(writer, sheet_name=unit_name, index=False)
+                ]).to_excel(writer, sheet_name=unit_name, index=False)
 
             # Products
-            pd.DataFrame([
-                {"Product": k, "BPD": round(v, 0),
-                 "Yield wt% of crude": round(100*v/feed_bpd, 2)}
-                for k, v in mb["Products"].items()
-                if k not in ("Closure",)
-            ]).to_excel(writer, sheet_name="Products", index=False)
+            prod_df = pd.DataFrame([
+                {"Product": k, "BPD": round(mb["Products"][k], 0),
+                 "Yield wt% of crude": round(100 * mb["Products"][k] / effective_feed, 2)}
+                for k in PRODUCT_PRICES.keys()
+            ])
+            prod_df.to_excel(writer, sheet_name="Products", index=False)
+            # Native Excel chart for products
+            ws_prod = writer.sheets["Products"]
+            chart = wb.add_chart({"type": "column"})
+            chart.add_series({
+                "name": "Product flow (bpd)",
+                "categories": ["Products", 1, 0, len(prod_df), 0],
+                "values": ["Products", 1, 1, len(prod_df), 1],
+            })
+            chart.set_title({"name": "Final product slate"})
+            chart.set_y_axis({"name": "bpd"})
+            ws_prod.insert_chart("E2", chart, {"x_scale": 1.3, "y_scale": 1.3})
 
-            # Utilization
+            # Utilisation
             util_df.to_excel(writer, sheet_name="Utilization", index=False)
+            ws_u = writer.sheets["Utilization"]
+            chart_u = wb.add_chart({"type": "column"})
+            chart_u.add_series({
+                "name": "Utilization %",
+                "categories": ["Utilization", 1, 0, len(util_df), 0],
+                "values": ["Utilization", 1, 3, len(util_df), 3],
+            })
+            chart_u.set_title({"name": "Unit utilization"})
+            chart_u.set_y_axis({"name": "%"})
+            ws_u.insert_chart("G2", chart_u, {"x_scale": 1.3, "y_scale": 1.3})
+
+            # Crude library
+            lib_rows = []
+            for name, c in CRUDES.items():
+                lib_rows.append({
+                    "Crude": name, "Region": c.get("region", ""),
+                    "API": c["API"], "Sulfur wt%": c["sulfur"], "$/bbl": c["price"],
+                    **{k: c[k] for k in CUTS}
+                })
+            pd.DataFrame(lib_rows).to_excel(writer, sheet_name="Crude Library", index=False)
 
         return buf.getvalue()
 
     st.download_button(
         "⬇️ Download material balance workbook (.xlsx)",
         data=build_workbook(),
-        file_name=f"material_balance_{feed_bpd}bpd.xlsx",
+        file_name=f"material_balance_{int(effective_feed)}bpd.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         key="io_download"
     )
@@ -809,7 +1303,7 @@ if show_signature:
         '<div class="footer-signature">'
         'Dr. Amjad A Shah, BSc, MSc, MPhil, PhD, FHEA, SPE, MEI, CEng<br>'
         '<span style="font-size: 13px; font-weight: normal;">'
-        'Refinery Simulator — Crude Blending, Distillation & Material Balance'
+        'Refinery Simulator — Crude Blending, CDU Trays & Material Balance'
         '</span></div>',
         unsafe_allow_html=True
     )
