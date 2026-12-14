@@ -21,7 +21,6 @@ st.markdown("""
 .stApp { background-color: #f4f6f9; }
 .main-title { color: #1f4e79; text-align: center; font-family: Helvetica; margin-bottom: 0px; }
 .signature-line { color: #555555; text-align: center; font-size: 14px; font-style: italic; margin-top: 0px; }
-.metric-box { background-color: #e8f4f8; padding: 15px; border-radius: 10px; border-left: 5px solid #2980b9; }
 .footer-signature {
     text-align: center;
     padding: 20px;
@@ -103,11 +102,11 @@ st.sidebar.markdown(
 st.sidebar.markdown("---")
 
 st.sidebar.header("⚙️ Global Toggles")
-show_signature = st.sidebar.toggle("Show Signature in Footer", value=True)
-show_formulas = st.sidebar.toggle("Show Formulas", value=True)
-show_notes = st.sidebar.toggle("Show Technical Notes", value=True)
-show_advanced = st.sidebar.toggle("Show Advanced Calculations", value=True)
-metric_units = st.sidebar.toggle("Use Metric Units where relevant", value=False)
+show_signature = st.sidebar.toggle("Show Signature in Footer", value=True, key="sb_signature")
+show_formulas = st.sidebar.toggle("Show Formulas", value=True, key="sb_formulas")
+show_notes = st.sidebar.toggle("Show Technical Notes", value=True, key="sb_notes")
+show_advanced = st.sidebar.toggle("Show Advanced Calculations", value=True, key="sb_advanced")
+metric_units = st.sidebar.toggle("Use Metric Units where relevant", value=False, key="sb_metric")
 
 st.sidebar.markdown("---")
 st.sidebar.info(
@@ -146,14 +145,14 @@ with tab1:
     st.header("Crude Oil Quality & Assay Calculations")
 
     with st.expander("1. API Gravity / Specific Gravity Converter", expanded=True):
-        enable_api = st.toggle("Enable API / SG Calculator", value=True, key="t1_api")
+        enable_api = st.toggle("Enable API / SG Calculator", value=True, key="t1_api_toggle")
         if enable_api:
             basis = st.radio("Input basis", ["API Gravity", "Specific Gravity"], horizontal=True, key="t1_basis")
             if basis == "API Gravity":
-                api_in = st.number_input("API Gravity (°API)", min_value=1.0, max_value=100.0, value=32.0, step=0.1)
+                api_in = st.number_input("API Gravity (°API)", min_value=1.0, max_value=100.0, value=32.0, step=0.1, key="t1_api_in")
                 sg = sg_from_api(api_in)
             else:
-                sg_in = st.number_input("Specific Gravity (water = 1.0)", min_value=0.5, max_value=1.2, value=0.865, step=0.001)
+                sg_in = st.number_input("Specific Gravity (water = 1.0)", min_value=0.5, max_value=1.2, value=0.865, step=0.001, key="t1_sg_in")
                 sg = sg_in
                 api_in = api_from_sg(sg_in)
 
@@ -177,15 +176,15 @@ with tab1:
                 st.latex(r"API = \frac{141.5}{SG} - 131.5")
 
     with st.expander("2. Crude Assay Distillation Yield Normalizer", expanded=False):
-        enable_yield = st.toggle("Enable Yield Normalizer", value=True, key="t1_yield")
+        enable_yield = st.toggle("Enable Yield Normalizer", value=True, key="t1_yield_toggle")
         if enable_yield:
             st.write("Enter raw assay yields; the tool normalizes to 100%.")
-            light_ends = st.number_input("Light Ends / LPG (% vol)", 0.0, 100.0, 3.0, 0.1)
-            naphtha = st.number_input("Naphtha (% vol)", 0.0, 100.0, 20.0, 0.1)
-            kerosene = st.number_input("Kerosene / Jet (% vol)", 0.0, 100.0, 10.0, 0.1)
-            diesel = st.number_input("Diesel / Gas Oil (% vol)", 0.0, 100.0, 25.0, 0.1)
-            vgo = st.number_input("VGO (% vol)", 0.0, 100.0, 20.0, 0.1)
-            residue = st.number_input("Residue (% vol)", 0.0, 100.0, 22.0, 0.1)
+            light_ends = st.number_input("Light Ends / LPG (% vol)", 0.0, 100.0, 3.0, 0.1, key="t1_light")
+            naphtha = st.number_input("Naphtha (% vol)", 0.0, 100.0, 20.0, 0.1, key="t1_naph")
+            kerosene = st.number_input("Kerosene / Jet (% vol)", 0.0, 100.0, 10.0, 0.1, key="t1_ker")
+            diesel = st.number_input("Diesel / Gas Oil (% vol)", 0.0, 100.0, 25.0, 0.1, key="t1_diesel")
+            vgo = st.number_input("VGO (% vol)", 0.0, 100.0, 20.0, 0.1, key="t1_vgo")
+            residue = st.number_input("Residue (% vol)", 0.0, 100.0, 22.0, 0.1, key="t1_res")
 
             raw = {
                 "Light Ends": light_ends,
@@ -206,9 +205,9 @@ with tab1:
             st.dataframe(df, use_container_width=True)
 
     with st.expander("3. Watson K / Hydrocarbon Character", expanded=False):
-        enable_wk = st.toggle("Enable Watson K Calculator", value=True, key="t1_wk")
+        enable_wk = st.toggle("Enable Watson K Calculator", value=True, key="t1_wk_toggle")
         if enable_wk:
-            tb_f = st.number_input("Mean Average Boiling Point (°F)", min_value=100.0, max_value=1500.0, value=650.0, step=5.0)
+            tb_f = st.number_input("Mean Average Boiling Point (°F)", min_value=100.0, max_value=1500.0, value=650.0, step=5.0, key="t1_tb")
             sg_wk = st.number_input("Specific Gravity for Watson K", min_value=0.5, max_value=1.2, value=0.85, step=0.001, key="t1_wk_sg")
             k = watson_k(tb_f, sg_wk)
             st.metric("Watson K", f"{k:.2f}")
@@ -217,11 +216,11 @@ with tab1:
                 st.latex(r"K = \frac{(T_b + 459.67)^{1/3}}{SG}")
 
     with st.expander("4. Sulfur & Quality Penalty Indicator", expanded=False):
-        enable_sulfur = st.toggle("Enable Sulfur Penalty Calculator", value=False, key="t1_sulfur")
+        enable_sulfur = st.toggle("Enable Sulfur Penalty Calculator", value=False, key="t1_sulfur_toggle")
         if enable_sulfur:
-            sulfur = st.number_input("Sulfur (% wt)", 0.0, 6.0, 1.5, 0.05)
-            base_price = st.number_input("Base crude price ($/bbl)", 0.0, 200.0, 75.0, 1.0)
-            penalty_per_pct = st.number_input("Penalty per 1% sulfur ($/bbl)", 0.0, 20.0, 2.0, 0.1)
+            sulfur = st.number_input("Sulfur (% wt)", 0.0, 6.0, 1.5, 0.05, key="t1_sulfur_in")
+            base_price = st.number_input("Base crude price ($/bbl)", 0.0, 200.0, 75.0, 1.0, key="t1_base_price")
+            penalty_per_pct = st.number_input("Penalty per 1% sulfur ($/bbl)", 0.0, 20.0, 2.0, 0.1, key="t1_penalty")
             penalty = sulfur * penalty_per_pct
             net_price = base_price - penalty
             st.metric("Sulfur Penalty ($/bbl)", f"${penalty:.2f}")
@@ -234,12 +233,12 @@ with tab2:
     st.header("Supply, Freight, Laytime & Delivered Cost")
 
     with st.expander("1. Freight Cost Estimator", expanded=True):
-        enable_freight = st.toggle("Enable Freight Calculator", value=True, key="t2_freight")
+        enable_freight = st.toggle("Enable Freight Calculator", value=True, key="t2_freight_toggle")
         if enable_freight:
-            volume_bbl = st.number_input("Cargo Volume (bbl)", min_value=1000.0, value=500000.0, step=10000.0)
-            ws_rate = st.number_input("Worldscale Rate (WS)", min_value=1.0, value=100.0, step=5.0)
-            flat_rate = st.number_input("Flat Rate (USD/tonne)", min_value=0.1, value=20.0, step=1.0)
-            bbl_per_tonne = st.number_input("bbl per tonne", min_value=1.0, value=7.33, step=0.01)
+            volume_bbl = st.number_input("Cargo Volume (bbl)", min_value=1000.0, value=500000.0, step=10000.0, key="t2_vol")
+            ws_rate = st.number_input("Worldscale Rate (WS)", min_value=1.0, value=100.0, step=5.0, key="t2_ws")
+            flat_rate = st.number_input("Flat Rate (USD/tonne)", min_value=0.1, value=20.0, step=1.0, key="t2_flat")
+            bbl_per_tonne = st.number_input("bbl per tonne", min_value=1.0, value=7.33, step=0.01, key="t2_bbl_t")
             tonnes = volume_bbl / bbl_per_tonne
             freight_usd = tonnes * flat_rate * (ws_rate / 100.0)
             freight_per_bbl = freight_usd / volume_bbl
@@ -251,12 +250,12 @@ with tab2:
                 st.latex(r"Freight = \frac{Volume_{bbl}}{bbl/tonne} \times FlatRate \times \frac{WS}{100}")
 
     with st.expander("2. Laytime & Demurrage", expanded=False):
-        enable_dem = st.toggle("Enable Laytime / Demurrage Calculator", value=True, key="t2_dem")
+        enable_dem = st.toggle("Enable Laytime / Demurrage Calculator", value=True, key="t2_dem_toggle")
         if enable_dem:
-            allowed_hours = st.number_input("Allowed Laytime (hours)", min_value=0.0, value=72.0, step=1.0)
-            actual_hours = st.number_input("Actual Time Used (hours)", min_value=0.0, value=80.0, step=1.0)
-            demurrage_rate = st.number_input("Demurrage Rate (USD/day)", min_value=0.0, value=25000.0, step=1000.0)
-            despatch_rate = st.number_input("Despatch Rate (USD/day)", min_value=0.0, value=12500.0, step=1000.0)
+            allowed_hours = st.number_input("Allowed Laytime (hours)", min_value=0.0, value=72.0, step=1.0, key="t2_allowed")
+            actual_hours = st.number_input("Actual Time Used (hours)", min_value=0.0, value=80.0, step=1.0, key="t2_actual")
+            demurrage_rate = st.number_input("Demurrage Rate (USD/day)", min_value=0.0, value=25000.0, step=1000.0, key="t2_dem_rate")
+            despatch_rate = st.number_input("Despatch Rate (USD/day)", min_value=0.0, value=12500.0, step=1000.0, key="t2_desp_rate")
             diff_hours = actual_hours - allowed_hours
             if diff_hours > 0:
                 amount = (diff_hours / 24.0) * demurrage_rate
@@ -267,23 +266,23 @@ with tab2:
             st.metric("Time Difference (hours)", f"{diff_hours:.1f}")
 
     with st.expander("3. Delivered Crude Cost", expanded=False):
-        enable_delivered = st.toggle("Enable Delivered Cost Calculator", value=True, key="t2_del")
+        enable_delivered = st.toggle("Enable Delivered Cost Calculator", value=True, key="t2_del_toggle")
         if enable_delivered:
-            fob_price = st.number_input("FOB Crude Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            freight_bbl = st.number_input("Freight ($/bbl)", min_value=0.0, value=1.50, step=0.05)
-            insurance_bbl = st.number_input("Insurance ($/bbl)", min_value=0.0, value=0.10, step=0.01)
-            port_dues_bbl = st.number_input("Port / Terminal Dues ($/bbl)", min_value=0.0, value=0.20, step=0.01)
-            loss_bbl = st.number_input("Loss / Shrinkage ($/bbl)", min_value=0.0, value=0.05, step=0.01)
+            fob_price = st.number_input("FOB Crude Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t2_fob")
+            freight_bbl = st.number_input("Freight ($/bbl)", min_value=0.0, value=1.50, step=0.05, key="t2_freight_bbl")
+            insurance_bbl = st.number_input("Insurance ($/bbl)", min_value=0.0, value=0.10, step=0.01, key="t2_ins")
+            port_dues_bbl = st.number_input("Port / Terminal Dues ($/bbl)", min_value=0.0, value=0.20, step=0.01, key="t2_port")
+            loss_bbl = st.number_input("Loss / Shrinkage ($/bbl)", min_value=0.0, value=0.05, step=0.01, key="t2_loss")
             cif = fob_price + freight_bbl + insurance_bbl + port_dues_bbl + loss_bbl
             st.metric("Delivered / CIF Price ($/bbl)", f"${cif:.2f}")
 
     with st.expander("4. Supply / Demand Balance", expanded=False):
-        enable_balance = st.toggle("Enable Supply-Demand Balance", value=False, key="t2_bal")
+        enable_balance = st.toggle("Enable Supply-Demand Balance", value=False, key="t2_bal_toggle")
         if enable_balance:
-            production = st.number_input("Production (kb/d)", min_value=0.0, value=10000.0, step=100.0)
-            consumption = st.number_input("Consumption (kb/d)", min_value=0.0, value=9800.0, step=100.0)
-            imports = st.number_input("Imports (kb/d)", min_value=0.0, value=500.0, step=50.0)
-            exports = st.number_input("Exports (kb/d)", min_value=0.0, value=700.0, step=50.0)
+            production = st.number_input("Production (kb/d)", min_value=0.0, value=10000.0, step=100.0, key="t2_prod")
+            consumption = st.number_input("Consumption (kb/d)", min_value=0.0, value=9800.0, step=100.0, key="t2_cons")
+            imports = st.number_input("Imports (kb/d)", min_value=0.0, value=500.0, step=50.0, key="t2_imp")
+            exports = st.number_input("Exports (kb/d)", min_value=0.0, value=700.0, step=50.0, key="t2_exp")
             balance = production + imports - consumption - exports
             st.metric("Net Balance (kb/d)", f"{balance:,.0f}")
             if balance > 0:
@@ -300,19 +299,19 @@ with tab3:
     st.header("Refining Economics, GPW & Crack Spreads")
 
     with st.expander("1. Gross Product Worth (GPW)", expanded=True):
-        enable_gpw = st.toggle("Enable GPW Calculator", value=True, key="t3_gpw")
+        enable_gpw = st.toggle("Enable GPW Calculator", value=True, key="t3_gpw_toggle")
         if enable_gpw:
             st.write("Enter product yields and prices.")
-            naphtha_y = st.slider("Naphtha Yield (% vol)", 0.0, 100.0, 20.0, 0.5)
-            distillate_y = st.slider("Distillate Yield (% vol)", 0.0, 100.0, 40.0, 0.5)
+            naphtha_y = st.slider("Naphtha Yield (% vol)", 0.0, 100.0, 20.0, 0.5, key="t3_naph_y")
+            distillate_y = st.slider("Distillate Yield (% vol)", 0.0, 100.0, 40.0, 0.5, key="t3_dist_y")
             fuel_oil_y = max(0.0, 100.0 - naphtha_y - distillate_y)
             st.write(f"Fuel Oil / Residue Yield: {fuel_oil_y:.1f}%")
 
-            naphtha_p = st.number_input("Naphtha Price ($/bbl)", min_value=0.0, value=80.0, step=1.0)
-            distillate_p = st.number_input("Distillate Price ($/bbl)", min_value=0.0, value=95.0, step=1.0)
-            fuel_oil_p = st.number_input("Fuel Oil Price ($/bbl)", min_value=0.0, value=70.0, step=1.0)
-            crude_cost = st.number_input("Crude Cost ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            refining_opex = st.number_input("Refining Opex ($/bbl)", min_value=0.0, value=4.0, step=0.25)
+            naphtha_p = st.number_input("Naphtha Price ($/bbl)", min_value=0.0, value=80.0, step=1.0, key="t3_naph_p")
+            distillate_p = st.number_input("Distillate Price ($/bbl)", min_value=0.0, value=95.0, step=1.0, key="t3_dist_p")
+            fuel_oil_p = st.number_input("Fuel Oil Price ($/bbl)", min_value=0.0, value=70.0, step=1.0, key="t3_fo_p")
+            crude_cost = st.number_input("Crude Cost ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t3_crude_cost")
+            refining_opex = st.number_input("Refining Opex ($/bbl)", min_value=0.0, value=4.0, step=0.25, key="t3_opex")
 
             gpw = (naphtha_y/100.0*naphtha_p) + (distillate_y/100.0*distillate_p) + (fuel_oil_y/100.0*fuel_oil_p)
             net_margin = gpw - crude_cost - refining_opex
@@ -327,11 +326,11 @@ with tab3:
                 st.latex(r"NetMargin = GPW - CrudeCost - Opex")
 
     with st.expander("2. 3-2-1 Crack Spread", expanded=False):
-        enable_crack = st.toggle("Enable 3-2-1 Crack Spread", value=True, key="t3_crack")
+        enable_crack = st.toggle("Enable 3-2-1 Crack Spread", value=True, key="t3_crack_toggle")
         if enable_crack:
             crude = st.number_input("Crude Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t3_crude")
-            gasoline_gal = st.number_input("Gasoline Price ($/gal)", min_value=0.0, value=2.50, step=0.01)
-            distillate_gal = st.number_input("Distillate Price ($/gal)", min_value=0.0, value=3.00, step=0.01)
+            gasoline_gal = st.number_input("Gasoline Price ($/gal)", min_value=0.0, value=2.50, step=0.01, key="t3_gas_p")
+            distillate_gal = st.number_input("Distillate Price ($/gal)", min_value=0.0, value=3.00, step=0.01, key="t3_dist_gal")
             gasoline_bbl = gasoline_gal * 42.0
             distillate_bbl = distillate_gal * 42.0
             crack = ((2.0 * gasoline_bbl) + (1.0 * distillate_bbl) - (3.0 * crude)) / 3.0
@@ -340,26 +339,26 @@ with tab3:
                 st.latex(r"Crack_{3-2-1} = \frac{2P_{gasoline} + 1P_{distillate} - 3P_{crude}}{3}")
 
     with st.expander("3. Blending Economics", expanded=False):
-        enable_blend = st.toggle("Enable Blending Calculator", value=False, key="t3_blend")
+        enable_blend = st.toggle("Enable Blending Calculator", value=False, key="t3_blend_toggle")
         if enable_blend:
-            vol_a = st.number_input("Component A Volume (bbl)", min_value=0.0, value=10000.0, step=100.0)
-            price_a = st.number_input("Component A Price ($/bbl)", min_value=0.0, value=70.0, step=1.0)
-            vol_b = st.number_input("Component B Volume (bbl)", min_value=0.0, value=5000.0, step=100.0)
-            price_b = st.number_input("Component B Price ($/bbl)", min_value=0.0, value=85.0, step=1.0)
+            vol_a = st.number_input("Component A Volume (bbl)", min_value=0.0, value=10000.0, step=100.0, key="t3_ca_v")
+            price_a = st.number_input("Component A Price ($/bbl)", min_value=0.0, value=70.0, step=1.0, key="t3_ca_p")
+            vol_b = st.number_input("Component B Volume (bbl)", min_value=0.0, value=5000.0, step=100.0, key="t3_cb_v")
+            price_b = st.number_input("Component B Price ($/bbl)", min_value=0.0, value=85.0, step=1.0, key="t3_cb_p")
             total_vol = vol_a + vol_b
             blend_value = (vol_a * price_a + vol_b * price_b) / total_vol if total_vol > 0 else 0.0
             st.metric("Blend Volume (bbl)", f"{total_vol:,.0f}")
             st.metric("Weighted Blend Value ($/bbl)", f"${blend_value:.2f}")
 
     with st.expander("4. Refinery Yield Normalization", expanded=False):
-        enable_ref_norm = st.toggle("Enable Refinery Yield Normalizer", value=False, key="t3_refnorm")
+        enable_ref_norm = st.toggle("Enable Refinery Yield Normalizer", value=False, key="t3_refnorm_toggle")
         if enable_ref_norm:
-            lpg = st.number_input("LPG (%)", 0.0, 100.0, 3.0, 0.1)
-            naph = st.number_input("Naphtha (%)", 0.0, 100.0, 15.0, 0.1)
-            jet = st.number_input("Jet (%)", 0.0, 100.0, 10.0, 0.1)
-            diesel_y = st.number_input("Diesel (%)", 0.0, 100.0, 30.0, 0.1)
-            vgo_y = st.number_input("VGO (%)", 0.0, 100.0, 20.0, 0.1)
-            res_y = st.number_input("Residue (%)", 0.0, 100.0, 22.0, 0.1)
+            lpg = st.number_input("LPG (%)", 0.0, 100.0, 3.0, 0.1, key="t3_lpg")
+            naph = st.number_input("Naphtha (%)", 0.0, 100.0, 15.0, 0.1, key="t3_naph")
+            jet = st.number_input("Jet (%)", 0.0, 100.0, 10.0, 0.1, key="t3_jet")
+            diesel_y = st.number_input("Diesel (%)", 0.0, 100.0, 30.0, 0.1, key="t3_diesel")
+            vgo_y = st.number_input("VGO (%)", 0.0, 100.0, 20.0, 0.1, key="t3_vgo")
+            res_y = st.number_input("Residue (%)", 0.0, 100.0, 22.0, 0.1, key="t3_res")
             raw = {"LPG": lpg, "Naphtha": naph, "Jet": jet, "Diesel": diesel_y, "VGO": vgo_y, "Residue": res_y}
             normalized, total = normalize_yields(raw)
             st.metric("Raw Total", f"{total:.2f}%")
@@ -375,26 +374,26 @@ with tab4:
     st.header("Crude Pricing, Formula Pricing & Hedging")
 
     with st.expander("1. Formula Price Builder", expanded=True):
-        enable_formula = st.toggle("Enable Formula Price Calculator", value=True, key="t4_formula")
+        enable_formula = st.toggle("Enable Formula Price Calculator", value=True, key="t4_formula_toggle")
         if enable_formula:
-            benchmark = st.number_input("Benchmark Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            differential = st.number_input("Grade / Quality Differential ($/bbl)", min_value=-50.0, value=1.50, step=0.10)
-            time_diff = st.number_input("Time Differential ($/bbl)", min_value=-50.0, value=0.25, step=0.05)
-            location_diff = st.number_input("Location / Freight Differential ($/bbl)", min_value=-50.0, value=-0.75, step=0.05)
+            benchmark = st.number_input("Benchmark Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t4_bench")
+            differential = st.number_input("Grade / Quality Differential ($/bbl)", min_value=-50.0, value=1.50, step=0.10, key="t4_grade")
+            time_diff = st.number_input("Time Differential ($/bbl)", min_value=-50.0, value=0.25, step=0.05, key="t4_time")
+            location_diff = st.number_input("Location / Freight Differential ($/bbl)", min_value=-50.0, value=-0.75, step=0.05, key="t4_loc")
             final_price = benchmark + differential + time_diff + location_diff
             st.metric("Formula Price ($/bbl)", f"${final_price:.2f}")
             if show_formulas:
                 st.latex(r"P = P_{benchmark} + D_{grade} + D_{time} + D_{location}")
 
     with st.expander("2. Futures Margin & Variation Margin", expanded=False):
-        enable_margin = st.toggle("Enable Futures Margin Calculator", value=True, key="t4_margin")
+        enable_margin = st.toggle("Enable Futures Margin Calculator", value=True, key="t4_margin_toggle")
         if enable_margin:
-            contract_size = st.number_input("Contract Size (bbl)", min_value=1.0, value=1000.0, step=100.0)
-            entry_price = st.number_input("Entry Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            current_price = st.number_input("Current Price ($/bbl)", min_value=0.0, value=78.0, step=1.0)
-            initial_margin_pct = st.number_input("Initial Margin (%)", min_value=0.1, value=10.0, step=0.5)
-            maintenance_margin_pct = st.number_input("Maintenance Margin (%)", min_value=0.1, value=7.5, step=0.5)
-            position = st.selectbox("Position", ["Long", "Short"])
+            contract_size = st.number_input("Contract Size (bbl)", min_value=1.0, value=1000.0, step=100.0, key="t4_size")
+            entry_price = st.number_input("Entry Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t4_entry")
+            current_price = st.number_input("Current Price ($/bbl)", min_value=0.0, value=78.0, step=1.0, key="t4_curr")
+            initial_margin_pct = st.number_input("Initial Margin (%)", min_value=0.1, value=10.0, step=0.5, key="t4_im")
+            maintenance_margin_pct = st.number_input("Maintenance Margin (%)", min_value=0.1, value=7.5, step=0.5, key="t4_mm")
+            position = st.selectbox("Position", ["Long", "Short"], key="t4_pos")
             notional = contract_size * entry_price
             initial_margin = notional * initial_margin_pct / 100.0
             maintenance_margin = notional * maintenance_margin_pct / 100.0
@@ -410,12 +409,12 @@ with tab4:
                 st.warning("Margin call threshold breached.")
 
     with st.expander("3. Swap / Contract for Difference", expanded=False):
-        enable_swap = st.toggle("Enable Swap Settlement Calculator", value=True, key="t4_swap")
+        enable_swap = st.toggle("Enable Swap Settlement Calculator", value=True, key="t4_swap_toggle")
         if enable_swap:
-            volume = st.number_input("Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0)
-            fixed_price = st.number_input("Fixed Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            floating_price = st.number_input("Floating / Settlement Price ($/bbl)", min_value=0.0, value=78.0, step=1.0)
-            payer = st.selectbox("Payer of Fixed", ["Buyer pays fixed", "Seller pays fixed"])
+            volume = st.number_input("Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0, key="t4_swap_vol")
+            fixed_price = st.number_input("Fixed Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t4_fixed")
+            floating_price = st.number_input("Floating / Settlement Price ($/bbl)", min_value=0.0, value=78.0, step=1.0, key="t4_float")
+            payer = st.selectbox("Payer of Fixed", ["Buyer pays fixed", "Seller pays fixed"], key="t4_payer")
             settlement = (floating_price - fixed_price) * volume
             if payer == "Seller pays fixed":
                 settlement = -settlement
@@ -426,14 +425,14 @@ with tab4:
                 st.error("Net payer of settlement")
 
     with st.expander("4. Black-Scholes Option Premium", expanded=False):
-        enable_bs = st.toggle("Enable Black-Scholes Calculator", value=True, key="t4_bs")
+        enable_bs = st.toggle("Enable Black-Scholes Calculator", value=True, key="t4_bs_toggle")
         if enable_bs:
-            S = st.number_input("Underlying Price ($/bbl)", min_value=0.01, value=75.0, step=1.0)
-            K = st.number_input("Strike Price ($/bbl)", min_value=0.01, value=75.0, step=1.0)
-            T = st.number_input("Time to Expiry (years)", min_value=0.001, value=0.25, step=0.01)
-            r = st.number_input("Risk-free Rate (decimal)", min_value=0.0, value=0.05, step=0.01)
-            sigma = st.number_input("Volatility (decimal)", min_value=0.001, value=0.30, step=0.01)
-            opt_type = st.selectbox("Option Type", ["call", "put"])
+            S = st.number_input("Underlying Price ($/bbl)", min_value=0.01, value=75.0, step=1.0, key="t4_bs_s")
+            K = st.number_input("Strike Price ($/bbl)", min_value=0.01, value=75.0, step=1.0, key="t4_bs_k")
+            T = st.number_input("Time to Expiry (years)", min_value=0.001, value=0.25, step=0.01, key="t4_bs_t")
+            r = st.number_input("Risk-free Rate (decimal)", min_value=0.0, value=0.05, step=0.01, key="t4_bs_r")
+            sigma = st.number_input("Volatility (decimal)", min_value=0.001, value=0.30, step=0.01, key="t4_bs_sig")
+            opt_type = st.selectbox("Option Type", ["call", "put"], key="t4_opt_type")
             premium = black_scholes(S, K, T, r, sigma, opt_type)
             st.metric("Option Premium ($/bbl)", f"${premium:.4f}")
             if show_formulas:
@@ -441,13 +440,13 @@ with tab4:
                 st.latex(r"P = K e^{-rT} N(-d_2) - S N(-d_1)")
 
     with st.expander("5. Zero-Cost Collar Payoff", expanded=False):
-        enable_collar = st.toggle("Enable Collar Payoff Calculator", value=False, key="t4_collar")
+        enable_collar = st.toggle("Enable Collar Payoff Calculator", value=False, key="t4_collar_toggle")
         if enable_collar:
-            current = st.number_input("Current Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            put_strike = st.number_input("Put Strike ($/bbl)", min_value=0.0, value=70.0, step=1.0)
-            call_strike = st.number_input("Call Strike ($/bbl)", min_value=0.0, value=85.0, step=1.0)
-            volume = st.number_input("Hedge Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0)
-            expiry_price = st.number_input("Expiry Price ($/bbl)", min_value=0.0, value=65.0, step=1.0)
+            current = st.number_input("Current Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t4_col_curr")
+            put_strike = st.number_input("Put Strike ($/bbl)", min_value=0.0, value=70.0, step=1.0, key="t4_put")
+            call_strike = st.number_input("Call Strike ($/bbl)", min_value=0.0, value=85.0, step=1.0, key="t4_call")
+            volume = st.number_input("Hedge Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0, key="t4_hedge_vol")
+            expiry_price = st.number_input("Expiry Price ($/bbl)", min_value=0.0, value=65.0, step=1.0, key="t4_exp")
             put_payoff = max(put_strike - expiry_price, 0.0)
             call_payoff = max(expiry_price - call_strike, 0.0)
             net_hedge = (put_payoff - call_payoff) * volume
@@ -463,14 +462,14 @@ with tab5:
     st.header("Risk, Contracts & Fiscal Terms")
 
     with st.expander("1. Production Sharing Contract Split", expanded=True):
-        enable_psc = st.toggle("Enable PSC Profit Oil Calculator", value=True, key="t5_psc")
+        enable_psc = st.toggle("Enable PSC Profit Oil Calculator", value=True, key="t5_psc_toggle")
         if enable_psc:
-            gross_prod = st.number_input("Gross Production (bbl/day)", min_value=0.0, value=100000.0, step=1000.0)
-            cost_recovery_ceiling = st.number_input("Cost Recovery Ceiling (%)", min_value=0.0, max_value=100.0, value=60.0, step=1.0)
-            cost_oil_claimed = st.number_input("Cost Oil Claimed (bbl/day)", min_value=0.0, value=50000.0, step=1000.0)
-            profit_oil_ioc_share = st.number_input("IOC Profit Oil Share (%)", min_value=0.0, max_value=100.0, value=30.0, step=1.0)
-            royalty_pct = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5)
-            tax_pct = st.number_input("Tax on IOC Profit Oil (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0)
+            gross_prod = st.number_input("Gross Production (bbl/day)", min_value=0.0, value=100000.0, step=1000.0, key="t5_prod")
+            cost_recovery_ceiling = st.number_input("Cost Recovery Ceiling (%)", min_value=0.0, max_value=100.0, value=60.0, step=1.0, key="t5_crc")
+            cost_oil_claimed = st.number_input("Cost Oil Claimed (bbl/day)", min_value=0.0, value=50000.0, step=1000.0, key="t5_coc")
+            profit_oil_ioc_share = st.number_input("IOC Profit Oil Share (%)", min_value=0.0, max_value=100.0, value=30.0, step=1.0, key="t5_ioc")
+            royalty_pct = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5, key="t5_roy_psc")
+            tax_pct = st.number_input("Tax on IOC Profit Oil (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0, key="t5_tax_psc")
 
             royalty = gross_prod * royalty_pct / 100.0
             available = gross_prod - royalty
@@ -491,13 +490,13 @@ with tab5:
             c6.metric("IOC Net After Tax (bbl/d)", f"{ioc_net:,.0f}")
 
     with st.expander("2. Basis Risk & Hedge Effectiveness", expanded=False):
-        enable_basis = st.toggle("Enable Basis Risk Calculator", value=True, key="t5_basis")
+        enable_basis = st.toggle("Enable Basis Risk Calculator", value=True, key="t5_basis_toggle")
         if enable_basis:
-            spot_price = st.number_input("Spot Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
-            futures_price = st.number_input("Futures Price ($/bbl)", min_value=0.0, value=76.0, step=1.0)
+            spot_price = st.number_input("Spot Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t5_spot")
+            futures_price = st.number_input("Futures Price ($/bbl)", min_value=0.0, value=76.0, step=1.0, key="t5_fut")
             basis = spot_price - futures_price
-            hedge_ratio = st.number_input("Hedge Ratio", min_value=0.0, max_value=2.0, value=1.0, step=0.05)
-            exposure = st.number_input("Physical Exposure (bbl)", min_value=0.0, value=100000.0, step=1000.0)
+            hedge_ratio = st.number_input("Hedge Ratio", min_value=0.0, max_value=2.0, value=1.0, step=0.05, key="t5_hr")
+            exposure = st.number_input("Physical Exposure (bbl)", min_value=0.0, value=100000.0, step=1000.0, key="t5_exp")
             hedge_pnl = (futures_price - spot_price) * hedge_ratio * exposure
             st.metric("Basis ($/bbl)", f"${basis:.2f}")
             st.metric("Hedge P&L (USD)", f"${hedge_pnl:,.0f}")
@@ -505,13 +504,13 @@ with tab5:
                 st.caption("Basis = Spot - Futures. Positive basis means spot trades at a premium.")
 
     with st.expander("3. Royalty & Tax Netback", expanded=False):
-        enable_tax = st.toggle("Enable Royalty / Tax Netback", value=False, key="t5_tax")
+        enable_tax = st.toggle("Enable Royalty / Tax Netback", value=False, key="t5_tax_toggle")
         if enable_tax:
-            gross_revenue = st.number_input("Gross Revenue (USD)", min_value=0.0, value=10000000.0, step=100000.0)
-            royalty = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5)
-            opex = st.number_input("Operating Cost (USD)", min_value=0.0, value=2000000.0, step=100000.0)
-            capex = st.number_input("Capital Cost (USD)", min_value=0.0, value=3000000.0, step=100000.0)
-            tax = st.number_input("Tax (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0)
+            gross_revenue = st.number_input("Gross Revenue (USD)", min_value=0.0, value=10000000.0, step=100000.0, key="t5_grev")
+            royalty = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5, key="t5_roy_tax")
+            opex = st.number_input("Operating Cost (USD)", min_value=0.0, value=2000000.0, step=100000.0, key="t5_opex")
+            capex = st.number_input("Capital Cost (USD)", min_value=0.0, value=3000000.0, step=100000.0, key="t5_capex")
+            tax = st.number_input("Tax (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0, key="t5_tax_rate")
             royalty_amt = gross_revenue * royalty / 100.0
             taxable = gross_revenue - royalty_amt - opex - capex
             tax_amt = max(taxable, 0.0) * tax / 100.0
@@ -522,14 +521,13 @@ with tab5:
             c3.metric("Net Cash", f"${net:,.0f}")
 
     with st.expander("4. Break-Even Price", expanded=False):
-        enable_be = st.toggle("Enable Break-Even Calculator", value=True, key="t5_be")
+        enable_be = st.toggle("Enable Break-Even Calculator", value=True, key="t5_be_toggle")
         if enable_be:
-            fixed_cost = st.number_input("Fixed Cost (USD)", min_value=0.0, value=5000000.0, step=100000.0)
-            variable_cost_bbl = st.number_input("Variable Cost ($/bbl)", min_value=0.0, value=20.0, step=1.0)
-            volume = st.number_input("Volume (bbl)", min_value=1.0, value=100000.0, step=1000.0)
-            royalty_be = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5)
-            tax_be = st.number_input("Tax (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0)
-            # Simplified break-even before tax and royalty
+            fixed_cost = st.number_input("Fixed Cost (USD)", min_value=0.0, value=5000000.0, step=100000.0, key="t5_fc")
+            variable_cost_bbl = st.number_input("Variable Cost ($/bbl)", min_value=0.0, value=20.0, step=1.0, key="t5_vc")
+            volume = st.number_input("Volume (bbl)", min_value=1.0, value=100000.0, step=1000.0, key="t5_vol_be")
+            royalty_be = st.number_input("Royalty (%)", min_value=0.0, max_value=100.0, value=10.0, step=0.5, key="t5_roy_be")
+            tax_be = st.number_input("Tax (%)", min_value=0.0, max_value=100.0, value=35.0, step=1.0, key="t5_tax_be")
             breakeven = variable_cost_bbl + fixed_cost / volume
             breakeven_after = breakeven / ((1 - royalty_be/100.0) * (1 - tax_be/100.0))
             st.metric("Break-Even Before Royalty/Tax ($/bbl)", f"${breakeven:.2f}")
@@ -542,14 +540,15 @@ with tab6:
     st.header("Project Economics, NPV, IRR & Unit Conversions")
 
     with st.expander("1. NPV / IRR Calculator", expanded=True):
-        enable_npv = st.toggle("Enable NPV / IRR Calculator", value=True, key="t6_npv")
+        enable_npv = st.toggle("Enable NPV / IRR Calculator", value=True, key="t6_npv_toggle")
         if enable_npv:
-            initial = st.number_input("Initial Investment (USD)", min_value=0.0, value=10000000.0, step=100000.0)
+            initial = st.number_input("Initial Investment (USD)", min_value=0.0, value=10000000.0, step=100000.0, key="t6_init")
             cashflows_str = st.text_input(
                 "Annual Cash Flows (comma-separated, USD)",
-                value="3000000, 4000000, 5000000, 5000000, 4000000"
+                value="3000000, 4000000, 5000000, 5000000, 4000000",
+                key="t6_cf"
             )
-            discount_rate = st.number_input("Discount Rate (decimal)", min_value=0.0, value=0.10, step=0.01)
+            discount_rate = st.number_input("Discount Rate (decimal)", min_value=0.0, value=0.10, step=0.01, key="t6_disc")
             try:
                 cashflows = [float(x.strip()) for x in cashflows_str.split(",") if x.strip()]
                 full_cf = [-initial] + cashflows
@@ -564,9 +563,9 @@ with tab6:
                 st.error(f"Invalid cash flow input: {e}")
 
     with st.expander("2. Unit Conversion Toolkit", expanded=False):
-        enable_units = st.toggle("Enable Unit Conversion", value=True, key="t6_units")
+        enable_units = st.toggle("Enable Unit Conversion", value=True, key="t6_units_toggle")
         if enable_units:
-            volume_bbl = st.number_input("Volume (bbl)", min_value=0.0, value=1000.0, step=10.0)
+            volume_bbl = st.number_input("Volume (bbl)", min_value=0.0, value=1000.0, step=10.0, key="t6_vol_u")
             bbl_per_tonne = st.number_input("bbl per tonne", min_value=1.0, value=7.33, step=0.01, key="t6_bbl_tonne")
             gallons = volume_bbl * 42.0
             cubic_meters = volume_bbl * 0.158987
@@ -578,9 +577,9 @@ with tab6:
             c4.metric("Tonnes", f"{tonnes:,.1f}")
 
     with st.expander("3. Price Unit Converter", expanded=False):
-        enable_price_conv = st.toggle("Enable Price Unit Converter", value=True, key="t6_priceconv")
+        enable_price_conv = st.toggle("Enable Price Unit Converter", value=True, key="t6_priceconv_toggle")
         if enable_price_conv:
-            price_bbl = st.number_input("Price ($/bbl)", min_value=0.0, value=75.0, step=1.0)
+            price_bbl = st.number_input("Price ($/bbl)", min_value=0.0, value=75.0, step=1.0, key="t6_price_bbl")
             bbl_per_tonne_conv = st.number_input("bbl per tonne for conversion", min_value=1.0, value=7.33, step=0.01, key="t6_conv")
             price_tonne = price_bbl * bbl_per_tonne_conv
             price_gal = price_bbl / 42.0
@@ -591,13 +590,13 @@ with tab6:
             c3.metric("$/m³", f"${price_m3:.2f}")
 
     with st.expander("4. Sensitivity Table: Revenue vs Price", expanded=False):
-        enable_sens = st.toggle("Enable Sensitivity Table", value=True, key="t6_sens")
+        enable_sens = st.toggle("Enable Sensitivity Table", value=True, key="t6_sens_toggle")
         if enable_sens:
-            base_volume = st.number_input("Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0)
-            base_cost = st.number_input("Total Cost (USD)", min_value=0.0, value=6000000.0, step=100000.0)
-            low_price = st.number_input("Low Price ($/bbl)", min_value=0.0, value=60.0, step=1.0)
-            high_price = st.number_input("High Price ($/bbl)", min_value=0.0, value=90.0, step=1.0)
-            steps = st.slider("Number of Price Points", min_value=2, max_value=10, value=5)
+            base_volume = st.number_input("Volume (bbl)", min_value=0.0, value=100000.0, step=1000.0, key="t6_bv")
+            base_cost = st.number_input("Total Cost (USD)", min_value=0.0, value=6000000.0, step=100000.0, key="t6_bc")
+            low_price = st.number_input("Low Price ($/bbl)", min_value=0.0, value=60.0, step=1.0, key="t6_lp")
+            high_price = st.number_input("High Price ($/bbl)", min_value=0.0, value=90.0, step=1.0, key="t6_hp")
+            steps = st.slider("Number of Price Points", min_value=2, max_value=10, value=5, key="t6_steps")
             prices = np.linspace(low_price, high_price, steps)
             rows = []
             for p in prices:
